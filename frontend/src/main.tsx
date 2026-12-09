@@ -1,44 +1,254 @@
+import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { PersonalTasks } from './PersonalTasks'
+import { supabase } from './supabase'
 import './index.css'
 
-const connectionLabels = {
-  checking: 'Memeriksa koneksi backend…',
-  connected: 'Backend terhubung',
-  unavailable: 'Backend tidak dapat dihubungi',
+const fieldClass =
+  'mt-2 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300'
+const buttonClass =
+  'w-full rounded-lg bg-teal-300 px-4 py-2.5 font-semibold text-slate-950 hover:bg-teal-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300 disabled:cursor-wait disabled:opacity-60'
+
+type Profile = { display_name: string }
+
+function AccountCard({ children }: { children: ReactNode }) {
+  return (
+    <main className="grid min-h-screen place-items-center bg-slate-950 px-5 py-10 text-slate-100">
+      <section className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-xl sm:p-9">
+        <h1 className="text-4xl font-semibold tracking-tight">Rangkai</h1>
+        {children}
+      </section>
+    </main>
+  )
 }
 
-function App() {
-  const [connection, setConnection] = useState<keyof typeof connectionLabels>('checking')
+function AccountProfile({
+  session,
+  onSignOut,
+  signingOut,
+  signOutError,
+}: {
+  session: Session
+  onSignOut: () => void
+  signingOut: boolean
+  signOutError: string
+}) {
+  const token = session.access_token
+  const [profile, setProfile] = useState<Profile | null>()
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
 
   useEffect(() => {
     const controller = new AbortController()
 
-    async function checkBackend() {
+    async function loadProfile() {
       try {
-        const response = await fetch('/health', {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        const response = await fetch('/api/profile', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+          cache: 'no-store',
         })
-        const health = response.ok ? await response.json() : null
-        setConnection(health?.status === 'ok' ? 'connected' : 'unavailable')
+        if (!response.ok) throw new Error('Profile request failed')
+        const result: Profile | null = await response.json()
+        if (!controller.signal.aborted) {
+          setProfile(current => current ?? result)
+          setLoadFailed(false)
+        }
       } catch {
-        if (!controller.signal.aborted) setConnection('unavailable')
+        if (!controller.signal.aborted) setLoadFailed(true)
       }
     }
 
-    void checkBackend()
+    void loadProfile()
     return () => controller.abort()
-  }, [])
+  }, [token, attempt])
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving) return
+
+    const displayName = String(new FormData(event.currentTarget).get('display_name')).trim()
+    if (!displayName || Array.from(displayName).length > 100) {
+      setSaveError('Nama tampilan harus berisi 1–100 karakter.')
+      return
+    }
+
+    setSaving(true)
+    setSaveError('')
+    const headers = { Authorization: `Bearer ${token}` }
+    try {
+      let response = await fetch('/api/profile', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ display_name: displayName }),
+      })
+      if (response.status === 409) {
+        response = await fetch('/api/profile', { headers, cache: 'no-store' })
+      }
+      if (!response.ok) throw new Error('Profile write failed')
+      const saved: Profile | null = await response.json()
+      if (!saved) throw new Error('Profile missing')
+      setProfile(saved)
+    } catch {
+      setSaveError('Gagal menyimpan nama tampilan. Silakan coba lagi.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (profile) {
+    return (
+      <PersonalTasks
+        token={token}
+        displayName={profile.display_name}
+        email={session.user.email}
+        onSignOut={onSignOut}
+        signingOut={signingOut}
+        signOutError={signOutError}
+      />
+    )
+  }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-slate-950 p-6 text-slate-100">
-      <section className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-8">
-        <h1 className="text-4xl font-semibold tracking-tight">Rangkai</h1>
-        <p role="status" className="mt-3 text-sm text-slate-300">
-          {connectionLabels[connection]}
+    <AccountCard>
+      <div className="mt-7 space-y-5">
+        <div>
+          <h2 className="text-lg font-semibold">Akun aktif</h2>
+          <p className="mt-1 break-all text-sm text-slate-300">{session.user.email}</p>
+        </div>
+        {loadFailed && profile === undefined ? (
+          <div className="space-y-2">
+            <p role="alert" className="text-sm text-rose-300">Gagal memuat profil.</p>
+            <button
+              type="button"
+              className="text-sm font-semibold text-teal-300 underline"
+              onClick={() => {
+                setLoadFailed(false)
+                setAttempt(current => current + 1)
+              }}
+            >
+              Coba lagi
+            </button>
+          </div>
+        ) : profile === undefined ? (
+          <p role="status" className="text-sm text-slate-300">Memuat profil…</p>
+        ) : (
+          <form className="space-y-3" onSubmit={saveProfile} aria-busy={saving}>
+            <label className="block text-sm font-medium">
+              Nama tampilan
+              <input name="display_name" autoComplete="nickname" required className={fieldClass} />
+            </label>
+            <button type="submit" className={buttonClass} disabled={saving}>
+              {saving ? 'Menyimpan…' : 'Simpan'}
+            </button>
+            {saveError && <p role="alert" className="text-sm text-rose-300">{saveError}</p>}
+          </form>
+        )}
+        <button type="button" className={buttonClass} onClick={onSignOut} disabled={signingOut}>
+          {signingOut ? 'Sedang keluar…' : 'Keluar'}
+        </button>
+      </div>
+      {signOutError && <p role="alert" className="mt-4 text-sm text-rose-300">{signOutError}</p>}
+    </AccountCard>
+  )
+}
+
+function App() {
+  const [session, setSession] = useState<Session | null>()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!supabase) return
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession)
+    })
+
+    return () => subscription.unsubscribe()
+  }, [])
+
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || pending) return
+
+    const fields = new FormData(event.currentTarget)
+    const email = String(fields.get('email')).trim()
+    const password = String(fields.get('password'))
+
+    setError('')
+    setPending(true)
+    try {
+      const { error: authError } = await supabase.auth.signInWithPassword({ email, password })
+      if (authError?.code === 'invalid_credentials') {
+        setError('Email atau kata sandi salah.')
+      } else if (authError) {
+        setError('Gagal masuk. Silakan coba lagi.')
+      }
+    } catch {
+      setError('Gagal masuk. Silakan coba lagi.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function signOut() {
+    if (!supabase || pending) return
+
+    setError('')
+    setPending(true)
+    try {
+      const { error: authError } = await supabase.auth.signOut({ scope: 'local' })
+      if (authError) setError('Gagal keluar. Silakan coba lagi.')
+    } catch {
+      setError('Gagal keluar. Silakan coba lagi.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  if (session) {
+    return (
+      <AccountProfile
+        key={session.user.id}
+        session={session}
+        onSignOut={signOut}
+        signingOut={pending}
+        signOutError={error}
+      />
+    )
+  }
+
+  return (
+    <AccountCard>
+      {!supabase ? (
+        <p role="alert" className="mt-4 text-sm text-amber-200">
+          Lengkapi URL dan publishable key Supabase di frontend/.env.local.
         </p>
-      </section>
-    </main>
+      ) : session === undefined ? (
+        <p role="status" className="mt-4 text-sm text-slate-300">Memeriksa sesi…</p>
+      ) : (
+        <form className="mt-7 space-y-5" onSubmit={signIn} aria-busy={pending}>
+          <h2 className="text-lg font-semibold">Masuk</h2>
+          <label className="block text-sm font-medium">
+            Email
+            <input name="email" type="email" autoComplete="username" required className={fieldClass} />
+          </label>
+          <label className="block text-sm font-medium">
+            Kata sandi
+            <input name="password" type="password" autoComplete="current-password" required className={fieldClass} />
+          </label>
+          <button type="submit" className={buttonClass} disabled={pending}>
+            {pending ? 'Sedang masuk…' : 'Masuk'}
+          </button>
+        </form>
+      )}
+      {error && <p role="alert" className="mt-4 text-sm text-rose-300">{error}</p>}
+    </AccountCard>
   )
 }
 

@@ -1,9 +1,178 @@
-from fastapi import FastAPI
+import os
+from typing import Annotated, Literal, TypeVar
+from uuid import UUID
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 
 app = FastAPI()
+bearer = HTTPBearer(auto_error=False)
+Row = TypeVar("Row", bound=BaseModel)
+
+TASK_FIELDS = "id,title,duration_minutes,due_at,priority"
+TASK_PAGE_SIZE = 200
+
+
+class Profile(BaseModel):
+    display_name: str
+
+
+class ProfileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
+
+
+class PersonalTaskInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ]
+    duration_minutes: Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
+    due_at: AwareDatetime
+    priority: Literal["low", "medium", "high"]
+
+
+class PersonalTask(PersonalTaskInput):
+    id: UUID
+
+
+def session_token(
+    response: Response,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> str:
+    if not credentials:
+        raise HTTPException(401, "Sesi diperlukan.", headers={"WWW-Authenticate": "Bearer"})
+    response.headers["Cache-Control"] = "no-store"
+    return credentials.credentials
+
+
+def request_supabase(
+    method: Literal["GET", "POST"],
+    table: Literal["profiles", "personal_tasks"],
+    token: str,
+    params: dict[str, str | int],
+    data: BaseModel | None = None,
+    *,
+    prefer: str | None = None,
+) -> httpx.Response:
+    url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
+    if not url or not key.startswith("sb_publishable_"):
+        raise HTTPException(503, "Konfigurasi Supabase belum lengkap.")
+
+    headers = {"apikey": key, "Authorization": f"Bearer {token}"}
+    if prefer:
+        headers["Prefer"] = prefer
+
+    try:
+        upstream = httpx.request(
+            method,
+            f"{url}/rest/v1/{table}",
+            params=params,
+            headers=headers,
+            json=data.model_dump(mode="json") if data is not None else None,
+            timeout=8.0,
+        )
+    except (httpx.RequestError, httpx.InvalidURL) as exc:
+        raise HTTPException(502, "Supabase tidak dapat dihubungi.") from exc
+
+    if upstream.status_code == 401:
+        raise HTTPException(401, "Sesi tidak valid.", headers={"WWW-Authenticate": "Bearer"})
+    if upstream.status_code == 403:
+        detail = "Akses profil ditolak." if table == "profiles" else "Akses tugas ditolak."
+        raise HTTPException(403, detail)
+    if upstream.status_code == 409 and method == "POST":
+        detail = "Profil sudah ada." if table == "profiles" else "Tugas tidak dapat disimpan."
+        raise HTTPException(409, detail)
+    if upstream.status_code == 429:
+        raise HTTPException(429, "Terlalu banyak permintaan.")
+    if not upstream.is_success:
+        raise HTTPException(502, "Permintaan ke Supabase gagal.")
+    return upstream
+
+
+def parse_rows(response: httpx.Response, model: type[Row]) -> list[Row]:
+    try:
+        rows = response.json()
+        if isinstance(rows, list):
+            return [model.model_validate(row) for row in rows]
+    except ValueError as exc:
+        raise HTTPException(502, "Respons data dari Supabase tidak valid.") from exc
+    raise HTTPException(502, "Respons data dari Supabase tidak valid.")
+
+
+def single_row(rows: list[Row]) -> Row:
+    if len(rows) != 1:
+        raise HTTPException(502, "Respons data dari Supabase tidak valid.")
+    return rows[0]
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/profile")
+def get_profile(token: Annotated[str, Depends(session_token)]) -> Profile | None:
+    upstream = request_supabase("GET", "profiles", token, {"select": "display_name"})
+    profiles = parse_rows(upstream, Profile)
+    return single_row(profiles) if profiles else None
+
+
+@app.post("/api/profile", status_code=201)
+def create_profile(data: ProfileInput, token: Annotated[str, Depends(session_token)]) -> Profile:
+    upstream = request_supabase(
+        "POST", "profiles", token, {"select": "display_name"}, data,
+        prefer="return=representation",
+    )
+    return single_row(parse_rows(upstream, Profile))
+
+
+@app.get("/api/personal-tasks")
+def list_personal_tasks(token: Annotated[str, Depends(session_token)]) -> list[PersonalTask]:
+    tasks: dict[UUID, PersonalTask] = {}
+    offset = 0
+    total = None
+
+    while True:
+        upstream = request_supabase(
+            "GET", "personal_tasks", token,
+            {
+                "select": TASK_FIELDS,
+                "order": "priority.desc,due_at.asc,id.asc",
+                "limit": TASK_PAGE_SIZE,
+                "offset": offset,
+            },
+            prefer="count=exact" if offset == 0 else None,
+        )
+        page = parse_rows(upstream, PersonalTask)
+        tasks.update((task.id, task) for task in page)
+        offset += len(page)
+
+        if total is None:
+            count = upstream.headers.get("Content-Range", "").rpartition("/")[2]
+            if count.isdecimal():
+                total = int(count)
+
+        if not page or (total is not None and offset >= total):
+            return list(tasks.values())
+        if total is None and len(page) < TASK_PAGE_SIZE:
+            return list(tasks.values())
+
+
+@app.post("/api/personal-tasks", status_code=201)
+def create_personal_task(
+    data: PersonalTaskInput, token: Annotated[str, Depends(session_token)]
+) -> PersonalTask:
+    upstream = request_supabase(
+        "POST", "personal_tasks", token, {"select": TASK_FIELDS}, data,
+        prefer="return=representation",
+    )
+    return single_row(parse_rows(upstream, PersonalTask))
