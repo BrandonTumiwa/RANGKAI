@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { inputClass, primaryButton, secondaryButton } from './personalStyles'
+import { TaskTimeSearch } from './TaskTimeSearch'
 
 type Priority = 'low' | 'medium' | 'high'
 
@@ -8,7 +9,8 @@ type Task = {
   id: string
   title: string
   duration_minutes: number
-  due_at: string
+  due_at: string | null
+  session_count: number
   priority: Priority
 }
 
@@ -25,6 +27,16 @@ const priorities = {
   high: { label: 'High', rank: 2, badge: 'bg-rose-50 text-rose-800 ring-rose-200' },
 }
 
+function formatDuration(minutes: number) {
+  const hours = Math.floor(minutes / 60)
+  const remainder = minutes % 60
+  return [hours && `${hours} jam`, remainder && `${remainder} menit`].filter(Boolean).join(' ')
+}
+
+function deadlineOrder(dueAt: string | null) {
+  return dueAt === null ? Infinity : Date.parse(dueAt)
+}
+
 function TaskForm({
   token,
   onCancel,
@@ -35,6 +47,7 @@ function TaskForm({
   onCreated: (task: Task) => void
 }) {
   const [saving, setSaving] = useState(false)
+  const [severalDays, setSeveralDays] = useState(false)
   const [error, setError] = useState('')
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -43,20 +56,27 @@ function TaskForm({
 
     const fields = new FormData(event.currentTarget)
     const title = String(fields.get('title')).trim()
-    const durationMinutes = Number(fields.get('duration_minutes'))
+    const hours = Number(fields.get('hours'))
+    const minutes = Number(fields.get('minutes'))
+    const durationMinutes = hours * 60 + minutes
+    const sessionCount = severalDays ? Number(fields.get('session_count')) : 1
     const localDueAt = String(fields.get('due_at'))
     // datetime-local carries no offset. The entered wall time always means WIB.
-    const dueAt = `${localDueAt}:00+07:00`
+    const dueAt = localDueAt ? `${localDueAt}:00+07:00` : null
 
     if (!title || Array.from(title).length > 200) {
       setError('Judul harus berisi 1–200 karakter.')
       return
     }
-    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > maxDuration) {
+    if (!Number.isInteger(hours) || hours < 0 || !Number.isInteger(minutes) || minutes < 0 || minutes > 59 || durationMinutes < 1 || durationMinutes > maxDuration) {
       setError('Masukkan durasi dalam menit sebagai bilangan bulat positif.')
       return
     }
-    if (!localDueAt || Number.isNaN(Date.parse(dueAt))) {
+    if (severalDays && (!Number.isInteger(sessionCount) || sessionCount < 2 || sessionCount > maxDuration)) {
+      setError('Masukkan jumlah hari dalam bentuk bilangan bulat, minimal 2.')
+      return
+    }
+    if (dueAt !== null && Number.isNaN(Date.parse(dueAt))) {
       setError('Masukkan tanggal dan waktu tenggat yang valid.')
       return
     }
@@ -70,6 +90,7 @@ function TaskForm({
         body: JSON.stringify({
           title,
           duration_minutes: durationMinutes,
+          session_count: sessionCount,
           due_at: dueAt,
           priority: fields.get('priority'),
         }),
@@ -93,12 +114,34 @@ function TaskForm({
           <input name="title" required autoFocus className={inputClass} />
         </label>
         <label className="block text-sm font-medium">
-          Estimasi durasi (menit)
-          <input name="duration_minutes" type="number" min={1} max={maxDuration} step={1} required className={inputClass} />
+          Pengerjaan
+          <select className={inputClass} value={severalDays ? 'daily' : 'single'} onChange={event => setSeveralDays(event.target.value === 'daily')}>
+            <option value="single">Satu sesi</option>
+            <option value="daily">Beberapa hari</option>
+          </select>
         </label>
+        {severalDays && (
+          <label className="block text-sm font-medium">
+            Jumlah hari
+            <input name="session_count" type="number" min={2} max={maxDuration} step={1} required className={inputClass} />
+          </label>
+        )}
+        <fieldset>
+          <legend className="text-sm font-medium">{severalDays ? 'Durasi per hari' : 'Estimasi durasi'}</legend>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm text-slate-700">
+              Jam
+              <input name="hours" type="number" min={0} max={Math.floor(maxDuration / 60)} step={1} defaultValue={0} required className={inputClass} />
+            </label>
+            <label className="block text-sm text-slate-700">
+              Menit
+              <input name="minutes" type="number" min={0} max={59} step={1} defaultValue={0} required className={inputClass} />
+            </label>
+          </div>
+        </fieldset>
         <label className="block text-sm font-medium">
-          Tenggat (WIB)
-          <input name="due_at" type="datetime-local" step={60} required className={inputClass} />
+          Tenggat (opsional, WIB)
+          <input name="due_at" type="datetime-local" step={60} className={inputClass} />
         </label>
         <label className="block text-sm font-medium">
           Prioritas
@@ -125,6 +168,7 @@ export function PersonalTasks({ token }: { token: string }) {
   const [loadFailed, setLoadFailed] = useState(false)
   const [reload, setReload] = useState(0)
   const [formOpen, setFormOpen] = useState(false)
+  const [searchTaskId, setSearchTaskId] = useState<string>()
   const addButton = useRef<HTMLButtonElement>(null)
   const loadRequest = useRef<AbortController>(null)
 
@@ -164,7 +208,7 @@ export function PersonalTasks({ token }: { token: string }) {
     setTasks(current =>
       [...(current ?? []).filter(existing => existing.id !== task.id), task].sort((first, second) =>
         priorities[second.priority].rank - priorities[first.priority].rank
-        || Date.parse(first.due_at) - Date.parse(second.due_at)
+        || deadlineOrder(first.due_at) - deadlineOrder(second.due_at)
         || first.id.localeCompare(second.id),
       ),
     )
@@ -228,27 +272,47 @@ export function PersonalTasks({ token }: { token: string }) {
         )}
         {tasks && tasks.length > 0 && (
           <>
-            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_6rem_11rem_5rem] gap-3 bg-slate-50 px-6 py-2.5 text-xs font-semibold text-slate-600 sm:grid">
+            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_4.5rem_minmax(6rem,10rem)_4.5rem_auto] gap-3 bg-slate-50 px-6 py-2.5 text-xs font-semibold text-slate-600 sm:grid">
               <span>Judul</span>
               <span>Durasi</span>
               <span>Tenggat</span>
               <span>Prioritas</span>
+              <span className="w-24 text-right">Aksi</span>
             </div>
             <ul className="divide-y divide-slate-100">
               {tasks.map(task => (
-                <li key={task.id} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 px-5 py-4 text-sm sm:grid-cols-[minmax(0,1fr)_6rem_11rem_5rem] sm:px-6">
-                  <p className="col-span-2 font-semibold wrap-anywhere sm:col-span-1">{task.title}</p>
-                  <p className="text-slate-600">
-                    <span className="sr-only">Durasi </span>{task.duration_minutes} menit
-                  </p>
-                  <time dateTime={task.due_at} className="col-start-1 row-start-3 text-slate-600 sm:col-start-auto sm:row-start-auto">
-                    <span className="sr-only">Tenggat </span>{dueFormatter.format(new Date(task.due_at))} WIB
-                  </time>
-                  <span className="col-start-2 row-span-2 row-start-2 justify-self-end sm:col-start-auto sm:row-span-1 sm:row-start-auto sm:justify-self-start">
-                    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${priorities[task.priority].badge}`}>
-                      <span className="sr-only">Prioritas </span>{priorities[task.priority].label}
+                <li key={task.id}>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-5 py-4 text-sm sm:grid-cols-[minmax(0,1fr)_4.5rem_minmax(6rem,10rem)_4.5rem_auto] sm:px-6">
+                    <p className="col-span-2 font-semibold wrap-anywhere sm:col-span-1">{task.title}</p>
+                    <p className="text-slate-600">
+                      <span className="sr-only">Durasi </span>{task.session_count > 1 ? `${task.session_count} hari × ` : ''}{formatDuration(task.duration_minutes)}
+                    </p>
+                    <div className="col-start-1 row-start-3 text-slate-600 sm:col-start-auto sm:row-start-auto">
+                      {task.due_at ? (
+                        <time dateTime={task.due_at}>
+                          <span className="sr-only">Tenggat </span>{dueFormatter.format(new Date(task.due_at))} WIB
+                        </time>
+                      ) : 'Tanpa tenggat'}
+                    </div>
+                    <span className="col-start-2 row-span-2 row-start-2 justify-self-end sm:col-start-auto sm:row-span-1 sm:row-start-auto sm:justify-self-start">
+                      <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${priorities[task.priority].badge}`}>
+                        <span className="sr-only">Prioritas </span>{priorities[task.priority].label}
+                      </span>
                     </span>
-                  </span>
+                    <button
+                      type="button"
+                      aria-label={`Cari waktu untuk ${task.title}`}
+                      aria-expanded={searchTaskId === task.id}
+                      aria-controls={searchTaskId === task.id ? `cari-waktu-${task.id}` : undefined}
+                      onClick={() => setSearchTaskId(current => current === task.id ? undefined : task.id)}
+                      className="col-span-2 mt-1 w-24 justify-self-start rounded-lg border border-indigo-200 px-2 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-600 sm:col-span-1 sm:mt-0"
+                    >
+                      Cari waktu
+                    </button>
+                  </div>
+                  {searchTaskId === task.id && (
+                    <TaskTimeSearch id={`cari-waktu-${task.id}`} url={`${tasksUrl}/${task.id}/slot-suggestion`} token={token} sessionCount={task.session_count} />
+                  )}
                 </li>
               ))}
             </ul>

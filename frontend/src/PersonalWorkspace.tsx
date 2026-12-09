@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PersonalAssistant } from './PersonalAssistant'
 import { PersonalCalendar } from './PersonalCalendar'
 import { PersonalTasks } from './PersonalTasks'
 import { secondaryButton } from './personalStyles'
@@ -15,10 +16,11 @@ type WorkspaceProps = {
 const views = [
   { id: 'tugas-personal', label: 'Tugas Personal' },
   { id: 'kalender', label: 'Kalender' },
+  { id: 'asisten', label: 'Asisten AI' },
 ] as const
 
 function activeView() {
-  return window.location.hash === '#kalender' ? 'kalender' : 'tugas-personal'
+  return views.find(item => window.location.hash === '#' + item.id)?.id ?? 'tugas-personal'
 }
 
 export function PersonalWorkspace({
@@ -76,7 +78,9 @@ export function PersonalWorkspace({
 
         <main className="min-w-0 px-4 py-7 sm:px-7 lg:px-8 lg:py-9">
           {signOutError && <p role="alert" className="mb-4 text-sm text-rose-700">{signOutError}</p>}
-          {view === 'kalender' ? <PersonalCalendar token={token} /> : <PersonalTasks token={token} />}
+          {view === 'kalender' && <PersonalCalendar token={token} />}
+          {view === 'tugas-personal' && <PersonalTasks token={token} />}
+          {view === 'asisten' && <PersonalAssistant token={token} />}
         </main>
       </div>
     </div>

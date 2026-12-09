@@ -9,14 +9,17 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 
+from assistant import AssistantUnavailable, interpret_request, resolve_dates
+from scheduling import WIB, DailyWindow, StartWindow, TimeSlot, find_sessions
+
+
 app = FastAPI()
 bearer = HTTPBearer(auto_error=False)
 Row = TypeVar("Row", bound=BaseModel)
 
-TASK_FIELDS = "id,title,duration_minutes,due_at,priority"
+TASK_FIELDS = "id,title,duration_minutes,due_at,priority,session_count"
 AGENDA_FIELDS = "id,title,starts_at,ends_at"
 PAGE_SIZE = 200
-WIB = timezone(timedelta(hours=7))
 Table = Literal["profiles", "personal_tasks", "calendar_slots"]
 
 
@@ -39,7 +42,8 @@ class PersonalTaskInput(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
     ]
     duration_minutes: Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
-    due_at: AwareDatetime
+    due_at: AwareDatetime | None = None
+    session_count: Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)] = 1
     priority: Literal["low", "medium", "high"]
 
 
@@ -67,7 +71,19 @@ class FixedAgenda(FixedAgendaInput):
     id: UUID
 
 
-ScheduleRow = TypeVar("ScheduleRow", PersonalTask, FixedAgenda)
+class BusySlot(TimeSlot):
+    id: UUID
+
+
+class SlotSuggestion(BaseModel):
+    slot: TimeSlot | None = None
+    slots: list[TimeSlot] = Field(default_factory=list)
+    requested_sessions: int
+    missing_sessions: int
+    message: str | None = None
+
+
+ScheduleRow = TypeVar("ScheduleRow", PersonalTask, FixedAgenda, BusySlot)
 
 
 def session_token(
@@ -205,7 +221,7 @@ def list_supabase_rows(
 def list_personal_tasks(token: Annotated[str, Depends(session_token)]) -> list[PersonalTask]:
     return list_supabase_rows(
         "personal_tasks", token,
-        {"select": TASK_FIELDS, "order": "priority.desc,due_at.asc,id.asc"},
+        {"select": TASK_FIELDS, "order": "priority.desc,due_at.asc.nullslast,id.asc"},
         PersonalTask,
     )
 
@@ -219,6 +235,95 @@ def create_personal_task(
         prefer="return=representation",
     )
     return single_row(parse_rows(upstream, PersonalTask))
+
+
+def get_personal_task(task_id: UUID, token: str) -> PersonalTask:
+    upstream = request_supabase(
+        "GET", "personal_tasks", token, {"select": TASK_FIELDS, "id": f"eq.{task_id}"}
+    )
+    tasks = parse_rows(upstream, PersonalTask)
+    if not tasks:
+        raise HTTPException(404, "Tugas tidak ditemukan.")
+    return single_row(tasks)
+
+
+def search_schedule(
+    token: str,
+    duration_minutes: int,
+    session_count: int,
+    deadline: datetime | None,
+    window: StartWindow | DailyWindow,
+) -> SlotSuggestion:
+    duration = timedelta(minutes=duration_minutes)
+    try:
+        if isinstance(window, StartWindow):
+            start = window.earliest_start.astimezone(timezone.utc)
+            latest = window.latest_start.astimezone(timezone.utc)
+            end = deadline if deadline is not None and deadline - latest <= duration else latest + duration
+            windows = [(start, end)]
+        else:
+            start = datetime.combine(window.start_date, window.available_from, WIB)
+            end = datetime.combine(window.end_date, window.available_until, WIB)
+            if deadline is not None:
+                end = min(end, deadline)
+            windows = window.intervals()
+    except OverflowError as exc:
+        raise HTTPException(422, "Waktu pencarian di luar rentang.") from exc
+
+    slots: list[TimeSlot] = []
+    if end - start >= duration:
+        busy = list_supabase_rows(
+            "calendar_slots", token,
+            {
+                "select": "id,starts_at,ends_at",
+                "starts_at": f"lt.{end.isoformat()}",
+                "ends_at": f"gt.{start.isoformat()}",
+                "order": "starts_at.asc,id.asc",
+            },
+            BusySlot,
+        )
+        slots = find_sessions(windows, busy, duration, session_count, deadline)
+
+    missing = session_count - len(slots)
+    message = None
+    if missing and session_count > 1:
+        message = f"Ditemukan {len(slots)} dari {session_count} sesi. Masih kurang {missing} sesi."
+    elif missing:
+        message = "Tidak ada slot kosong yang cukup dalam rentang pilihan"
+        message += " sebelum atau tepat pada tenggat." if deadline is not None else "."
+    return SlotSuggestion(
+        slot=slots[0] if session_count == 1 and slots else None,
+        slots=slots,
+        requested_sessions=session_count,
+        missing_sessions=missing,
+        message=message,
+    )
+
+
+@app.get("/api/personal-tasks/{task_id}/slot-suggestion")
+def suggest_personal_task_slot(
+    task_id: UUID,
+    earliest_start: AwareDatetime,
+    latest_start: AwareDatetime,
+    token: Annotated[str, Depends(session_token)],
+) -> SlotSuggestion:
+    if earliest_start > latest_start:
+        raise HTTPException(422, "Mulai paling lambat harus sama dengan atau setelah mulai paling awal.")
+    task = get_personal_task(task_id, token)
+    if task.session_count != 1:
+        raise HTTPException(422, "Pilih rentang tanggal dan jam tersedia per hari.")
+    return search_schedule(
+        token, task.duration_minutes, task.session_count, task.due_at,
+        StartWindow(earliest_start=earliest_start, latest_start=latest_start),
+    )
+
+
+@app.post("/api/personal-tasks/{task_id}/slot-suggestion")
+def suggest_personal_task_sessions(
+    task_id: UUID, window: DailyWindow, token: Annotated[str, Depends(session_token)]
+) -> SlotSuggestion:
+    task = get_personal_task(task_id, token)
+    return search_schedule(token, task.duration_minutes, task.session_count, task.due_at, window)
 
 
 @app.get("/api/fixed-agenda")
@@ -253,3 +358,89 @@ def create_fixed_agenda(
         prefer="return=representation",
     )
     return single_row(parse_rows(upstream, FixedAgenda))
+
+
+class AssistantInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class AssistantReply(BaseModel):
+    message: str | None = None
+    suggestion: SlotSuggestion | None = None
+
+
+CLARIFICATION = {
+    "task": "Tugas atau aktivitas apa yang ingin dijadwalkan?",
+    "date": "Tanggal atau rentang tanggal mana yang ingin dicari?",
+    "time": "Jam berapa sampai jam berapa Anda tersedia dalam WIB? Contoh 09.00–12.00 WIB.",
+    "duration": "Berapa durasi per sesi dan berapa hari pengerjaan yang diperlukan?",
+    "request": "Sebutkan tugas, tanggal, dan jam tersedia dalam satu permintaan.",
+}
+
+
+@app.post("/api/personal-assistant")
+def personal_assistant(
+    data: AssistantInput, token: Annotated[str, Depends(session_token)]
+) -> AssistantReply:
+    tasks = list_personal_tasks(token)
+    try:
+        intent = interpret_request(data.message)
+    except AssistantUnavailable:
+        raise HTTPException(503, "Asisten sedang tidak tersedia. Gunakan Cari waktu pada Tugas Personal.") from None
+
+    if intent.intent == "clarify" or intent.ambiguity:
+        return AssistantReply(message=CLARIFICATION[intent.ambiguity or "request"])
+
+    title = " ".join((intent.task_title or "").split()).casefold()
+    if not title:
+        return AssistantReply(message=CLARIFICATION["task"])
+
+    names = [(task, " ".join(task.title.split()).casefold()) for task in tasks]
+    matches = [task for task, name in names if title == name]
+    if not matches:
+        matches = [task for task, name in names if title in name]
+    if len(matches) > 1:
+        return AssistantReply(message="Ada beberapa tugas yang cocok. Sebutkan judul yang lebih spesifik atau pilih tugas lewat Cari waktu.")
+
+    if matches:
+        task = matches[0]
+        duration, count, deadline = task.duration_minutes, task.session_count, task.due_at
+        if (intent.duration_minutes is not None and intent.duration_minutes != duration) or (
+            intent.session_count is not None and intent.session_count != count
+        ):
+            return AssistantReply(message="Durasi atau jumlah hari berbeda dari tugas yang tersimpan. Konfirmasi dengan menyebutkan jadwal sesuai tugas, atau gunakan Cari waktu.")
+    else:
+        duration = intent.duration_minutes
+        count = intent.session_count if intent.session_count is not None else 1
+        deadline = None
+        if duration is None or not 1 <= duration <= 2_147_483_647 or not 1 <= count <= 2_147_483_647:
+            return AssistantReply(message=CLARIFICATION["duration"])
+
+    try:
+        start, end = resolve_dates(intent, datetime.now(WIB).date())
+    except (ValueError, OverflowError):
+        return AssistantReply(message=CLARIFICATION["date"])
+
+    if not intent.available_from or not intent.available_until or not intent.time_bounds:
+        return AssistantReply(message=CLARIFICATION["time"])
+
+    try:
+        available_from = time.fromisoformat(intent.available_from)
+        available_until = time.fromisoformat(intent.available_until)
+        window: DailyWindow | StartWindow = DailyWindow(
+            start_date=start, end_date=end,
+            available_from=available_from, available_until=available_until,
+        )
+    except ValueError:
+        return AssistantReply(message=CLARIFICATION["time"])
+
+    if intent.time_bounds == "start_range":
+        if start != end or count != 1:
+            return AssistantReply(message="Untuk beberapa hari, sebutkan jam tersedia penuh per hari dalam WIB.")
+        window = StartWindow(
+            earliest_start=datetime.combine(start, available_from, WIB),
+            latest_start=datetime.combine(end, available_until, WIB),
+        )
+
+    return AssistantReply(suggestion=search_schedule(token, duration, count, deadline, window))
