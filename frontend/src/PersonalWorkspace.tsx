@@ -20,13 +20,19 @@ const views = [
 ] as const
 
 function activeView() {
-  return views.find(item => window.location.hash === '#' + item.id)?.id ?? 'tugas-personal'
+  const [path, query] = window.location.hash.slice(1).split('?')
+  const params = new URLSearchParams(query)
+  return {
+    view: views.find(item => path === item.id)?.id ?? 'tugas-personal',
+    calendarDate: params.get('date'),
+    newTask: params.get('baru') === '1',
+  }
 }
 
 export function PersonalWorkspace({
   token, displayName, email, onSignOut, signingOut, signOutError,
 }: WorkspaceProps) {
-  const [view, setView] = useState(activeView)
+  const [{ view, calendarDate, newTask }, setView] = useState(activeView)
 
   useEffect(() => {
     const updateView = () => setView(activeView())
@@ -78,8 +84,8 @@ export function PersonalWorkspace({
 
         <main className="min-w-0 px-4 py-7 sm:px-7 lg:px-8 lg:py-9">
           {signOutError && <p role="alert" className="mb-4 text-sm text-rose-700">{signOutError}</p>}
-          {view === 'kalender' && <PersonalCalendar token={token} />}
-          {view === 'tugas-personal' && <PersonalTasks token={token} />}
+          {view === 'kalender' && <PersonalCalendar key={calendarDate} token={token} initialDate={calendarDate} />}
+          {view === 'tugas-personal' && <PersonalTasks key={String(newTask)} token={token} createOnOpen={newTask} />}
           {view === 'asisten' && <PersonalAssistant token={token} />}
         </main>
       </div>

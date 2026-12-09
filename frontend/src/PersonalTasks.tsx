@@ -163,11 +163,11 @@ function TaskForm({
   )
 }
 
-export function PersonalTasks({ token }: { token: string }) {
+export function PersonalTasks({ token, createOnOpen }: { token: string; createOnOpen: boolean }) {
   const [tasks, setTasks] = useState<Task[]>()
   const [loadFailed, setLoadFailed] = useState(false)
   const [reload, setReload] = useState(0)
-  const [formOpen, setFormOpen] = useState(false)
+  const [formOpen, setFormOpen] = useState(createOnOpen)
   const [searchTaskId, setSearchTaskId] = useState<string>()
   const addButton = useRef<HTMLButtonElement>(null)
   const loadRequest = useRef<AbortController>(null)

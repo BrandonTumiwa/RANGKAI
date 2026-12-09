@@ -5,11 +5,13 @@ import { inputClass, primaryButton, secondaryButton } from './personalStyles'
 type Agenda = {
   id: string
   title: string
+  kind: 'fixed_agenda' | 'personal_task'
   starts_at: string
   ends_at: string
 }
 
 const agendaUrl = '/api/fixed-agenda'
+const calendarUrl = '/api/personal-calendar'
 const hour = 60 * 60 * 1000
 const day = 24 * hour
 const wibOffset = 7 * hour
@@ -82,8 +84,8 @@ function AgendaForm({
         return
       }
       if (!response.ok) throw new Error('Agenda creation failed')
-      const agenda: Agenda = await response.json()
-      onSaved(agenda)
+      const agenda: Omit<Agenda, 'kind'> = await response.json()
+      onSaved({ ...agenda, kind: 'fixed_agenda' })
     } catch {
       setError('Agenda gagal disimpan. Silakan coba lagi.')
     } finally {
@@ -145,6 +147,7 @@ function CalendarDay({
             return (
               <li key={agenda.id} className="min-w-0 rounded-lg bg-indigo-50/65 px-3 py-2.5 ring-1 ring-slate-200/90 ring-inset">
                 <p className="text-sm leading-snug font-bold wrap-anywhere text-slate-950">{agenda.title}</p>
+                {agenda.kind === 'personal_task' && <p className="mt-0.5 text-xs text-indigo-800">Tugas Personal</p>}
                 <p className="mt-1 text-xs leading-4 font-medium tracking-tight text-slate-700 tabular-nums">
                   {timeFormat.format(from)}–{to === end ? '24.00' : timeFormat.format(to)}
                 </p>
@@ -157,8 +160,11 @@ function CalendarDay({
   )
 }
 
-export function PersonalCalendar({ token }: { token: string }) {
-  const [week, setWeek] = useState(() => mondayOf(Date.now()))
+export function PersonalCalendar({ token, initialDate }: { token: string; initialDate: string | null }) {
+  const [week, setWeek] = useState(() => {
+    const selected = initialDate ? wibMidnight(initialDate) : NaN
+    return mondayOf(Number.isFinite(selected) && wibDate(selected) === initialDate ? selected : Date.now())
+  })
   const [loaded, setLoaded] = useState<{ week: string; agendas: Agenda[] }>()
   const [loadError, setLoadError] = useState(false)
   const [reload, setReload] = useState(0)
@@ -176,7 +182,7 @@ export function PersonalCalendar({ token }: { token: string }) {
 
     async function loadWeek() {
       try {
-        const response = await fetch(`${agendaUrl}?week_start=${week}`, {
+        const response = await fetch(`${calendarUrl}?week_start=${week}`, {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
           cache: 'no-store',
@@ -248,7 +254,7 @@ export function PersonalCalendar({ token }: { token: string }) {
             <h2 id="week-heading" className="text-base font-semibold">
               {weekFormat.formatRange(weekStart, weekStart + 6 * day)}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-600">Agenda tetap · WIB</p>
+            <p className="mt-0.5 text-xs text-slate-600">Agenda dan tugas · WIB</p>
           </div>
           <div className="flex flex-wrap gap-2" aria-label="Navigasi pekan" role="group">
             <button type="button" aria-label="Pekan sebelumnya" onClick={() => goToWeek(wibDate(weekStart - 7 * day))} className={secondaryButton}>‹</button>

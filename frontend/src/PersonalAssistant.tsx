@@ -13,13 +13,15 @@ export function PersonalAssistant({ token }: { token: string }) {
   const [reply, setReply] = useState<AssistantReply>()
   const [failed, setFailed] = useState(false)
   const [searching, setSearching] = useState(false)
+  const [savingSchedule, setSavingSchedule] = useState(false)
+  const input = useRef<HTMLTextAreaElement>(null)
   const request = useRef<AbortController>(null)
 
   useEffect(() => () => request.current?.abort(), [])
 
   async function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (searching) return
+    if (searching || savingSchedule) return
     const message = String(new FormData(event.currentTarget).get('message')).trim()
     if (!message) return
 
@@ -49,20 +51,21 @@ export function PersonalAssistant({ token }: { token: string }) {
   return (
     <section aria-labelledby="assistant-title" className="max-w-2xl rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <h1 id="assistant-title" className="text-2xl font-semibold tracking-tight">Asisten AI Personal</h1>
-      <form className="mt-4" onSubmit={ask} aria-busy={searching}>
+      <form className="mt-4" onSubmit={ask} aria-busy={searching || savingSchedule}>
         <label className="block text-sm font-medium">
           Permintaan jadwal
           <textarea
             className={inputClass}
+            ref={input}
             name="message"
             rows={3}
             maxLength={2000}
             required
-            disabled={searching}
+            disabled={searching || savingSchedule}
             placeholder="Cari 1 jam buat belanja besok antara jam 4 dan 7 sore"
           />
         </label>
-        <button className={`${primaryButton} mt-3`} type="submit" disabled={searching}>
+        <button className={`${primaryButton} mt-3`} type="submit" disabled={searching || savingSchedule}>
           {searching ? 'Mencari…' : 'Minta saran'}
         </button>
       </form>
@@ -78,7 +81,17 @@ export function PersonalAssistant({ token }: { token: string }) {
           <p className="mt-1">Lengkapi permintaan di atas, lalu kirim lagi.</p>
         </div>
       )}
-      {reply?.suggestion && <ScheduleResult suggestion={reply.suggestion} />}
+      {reply?.suggestion && (
+        <ScheduleResult
+          suggestion={reply.suggestion}
+          token={token}
+          onSavingChange={setSavingSchedule}
+          onRetry={() => {
+            setReply(undefined)
+            input.current?.focus()
+          }}
+        />
+      )}
     </section>
   )
 }

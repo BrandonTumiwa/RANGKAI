@@ -21,6 +21,7 @@ TASK_FIELDS = "id,title,duration_minutes,due_at,priority,session_count"
 AGENDA_FIELDS = "id,title,starts_at,ends_at"
 PAGE_SIZE = 200
 Table = Literal["profiles", "personal_tasks", "calendar_slots"]
+SupabaseResource = Table | Literal["rpc/save_personal_task_schedule"]
 
 
 class Profile(BaseModel):
@@ -71,11 +72,37 @@ class FixedAgenda(FixedAgendaInput):
     id: UUID
 
 
+class CalendarEntry(FixedAgenda):
+    kind: Literal["fixed_agenda", "personal_task"]
+
+
+class ScheduleSaveInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slots: Annotated[list[TimeSlot], Field(min_length=1)]
+
+
+class ScheduleSaveRPC(BaseModel):
+    p_task_id: UUID
+    p_slots: list[TimeSlot]
+
+
+class SavedSchedule(BaseModel):
+    already_saved: bool
+    starts_at: AwareDatetime
+    session_count: int
+
+
+class SuggestionTask(BaseModel):
+    id: UUID
+    title: str
+
+
 class BusySlot(TimeSlot):
     id: UUID
 
 
 class SlotSuggestion(BaseModel):
+    task: SuggestionTask | None = None
     slot: TimeSlot | None = None
     slots: list[TimeSlot] = Field(default_factory=list)
     requested_sessions: int
@@ -83,7 +110,7 @@ class SlotSuggestion(BaseModel):
     message: str | None = None
 
 
-ScheduleRow = TypeVar("ScheduleRow", PersonalTask, FixedAgenda, BusySlot)
+ScheduleRow = TypeVar("ScheduleRow", PersonalTask, FixedAgenda, CalendarEntry, BusySlot)
 
 
 def session_token(
@@ -98,7 +125,7 @@ def session_token(
 
 def request_supabase(
     method: Literal["GET", "POST"],
-    table: Table,
+    table: SupabaseResource,
     token: str,
     params: dict[str, str | int],
     data: BaseModel | None = None,
@@ -129,8 +156,31 @@ def request_supabase(
     if upstream.status_code == 401:
         raise HTTPException(401, "Sesi tidak valid.", headers={"WWW-Authenticate": "Bearer"})
     if upstream.status_code == 403:
-        labels = {"profiles": "profil", "personal_tasks": "tugas", "calendar_slots": "agenda"}
+        labels = {"profiles": "profil", "personal_tasks": "tugas", "calendar_slots": "agenda", "rpc/save_personal_task_schedule": "jadwal"}
         raise HTTPException(403, f"Akses {labels[table]} ditolak.")
+    if table == "rpc/save_personal_task_schedule" and not upstream.is_success:
+        try:
+            failure = upstream.json()
+        except ValueError:
+            failure = None
+        code = failure.get("code") if isinstance(failure, dict) else None
+        if code == "23P01":
+            raise HTTPException(409, {
+                "code": "calendar_conflict",
+                "message": "Salah satu slot sudah terisi. Jadwal ini belum disimpan.",
+            })
+        if code == "PT409":
+            raise HTTPException(409, {
+                "code": "task_already_scheduled",
+                "message": "Tugas ini sudah punya jadwal.",
+            })
+        if code == "PT404":
+            raise HTTPException(404, "Tugas tidak ditemukan.")
+        if code == "PT422":
+            raise HTTPException(422, {
+                "code": "schedule_invalid",
+                "message": "Usulan tidak lagi sesuai dengan jumlah sesi, durasi, atau tenggat tugas.",
+            })
     if table == "calendar_slots" and method == "POST" and upstream.status_code in (400, 409):
         try:
             failure = upstream.json()
@@ -143,6 +193,7 @@ def request_supabase(
             "profiles": "Profil sudah ada.",
             "personal_tasks": "Tugas tidak dapat disimpan.",
             "calendar_slots": "Agenda tidak dapat disimpan.",
+            "rpc/save_personal_task_schedule": "Jadwal tidak dapat disimpan.",
         }
         raise HTTPException(409, details[table])
     if upstream.status_code == 429:
@@ -253,6 +304,8 @@ def search_schedule(
     session_count: int,
     deadline: datetime | None,
     window: StartWindow | DailyWindow,
+    *,
+    task: PersonalTask | None = None,
 ) -> SlotSuggestion:
     duration = timedelta(minutes=duration_minutes)
     try:
@@ -292,6 +345,7 @@ def search_schedule(
         message = "Tidak ada slot kosong yang cukup dalam rentang pilihan"
         message += " sebelum atau tepat pada tenggat." if deadline is not None else "."
     return SlotSuggestion(
+        task=SuggestionTask(id=task.id, title=task.title) if task is not None else None,
         slot=slots[0] if session_count == 1 and slots else None,
         slots=slots,
         requested_sessions=session_count,
@@ -315,6 +369,7 @@ def suggest_personal_task_slot(
     return search_schedule(
         token, task.duration_minutes, task.session_count, task.due_at,
         StartWindow(earliest_start=earliest_start, latest_start=latest_start),
+        task=task,
     )
 
 
@@ -323,29 +378,55 @@ def suggest_personal_task_sessions(
     task_id: UUID, window: DailyWindow, token: Annotated[str, Depends(session_token)]
 ) -> SlotSuggestion:
     task = get_personal_task(task_id, token)
-    return search_schedule(token, task.duration_minutes, task.session_count, task.due_at, window)
+    return search_schedule(token, task.duration_minutes, task.session_count, task.due_at, window, task=task)
+
+
+@app.post("/api/personal-tasks/{task_id}/schedule")
+def save_personal_task_schedule(
+    task_id: UUID, data: ScheduleSaveInput, token: Annotated[str, Depends(session_token)]
+) -> SavedSchedule:
+    upstream = request_supabase(
+        "POST", "rpc/save_personal_task_schedule", token, {},
+        ScheduleSaveRPC(p_task_id=task_id, p_slots=data.slots),
+    )
+    try:
+        return SavedSchedule.model_validate(upstream.json())
+    except ValueError as exc:
+        raise HTTPException(502, "Respons penyimpanan dari Supabase tidak valid.") from exc
+
+
+def calendar_week_filters(week_start: date) -> dict[str, str | int]:
+    start = datetime.combine(week_start, time.min, WIB)
+    try:
+        end = start + timedelta(days=7)
+    except OverflowError as exc:
+        raise HTTPException(422, "Tanggal awal pekan di luar rentang.") from exc
+    return {
+        "starts_at": f"lt.{end.isoformat()}",
+        "ends_at": f"gt.{start.isoformat()}",
+        "order": "starts_at.asc,id.asc",
+    }
 
 
 @app.get("/api/fixed-agenda")
 def list_fixed_agenda(
     week_start: date, token: Annotated[str, Depends(session_token)]
 ) -> list[FixedAgenda]:
-    start = datetime.combine(week_start, time.min, WIB)
-    try:
-        end = start + timedelta(days=7)
-    except OverflowError as exc:
-        raise HTTPException(422, "Tanggal awal pekan di luar rentang.") from exc
-
     return list_supabase_rows(
         "calendar_slots", token,
-        {
-            "select": AGENDA_FIELDS,
-            "kind": "eq.fixed_agenda",
-            "starts_at": f"lt.{end.isoformat()}",
-            "ends_at": f"gt.{start.isoformat()}",
-            "order": "starts_at.asc,id.asc",
-        },
+        {"select": AGENDA_FIELDS, "kind": "eq.fixed_agenda", **calendar_week_filters(week_start)},
         FixedAgenda,
+    )
+
+
+@app.get("/api/personal-calendar")
+def list_personal_calendar(
+    week_start: date, token: Annotated[str, Depends(session_token)]
+) -> list[CalendarEntry]:
+    return list_supabase_rows(
+        "calendar_slots", token,
+        {"select": f"{AGENDA_FIELDS},kind", **calendar_week_filters(week_start)},
+        CalendarEntry,
     )
 
 
@@ -403,8 +484,8 @@ def personal_assistant(
     if len(matches) > 1:
         return AssistantReply(message="Ada beberapa tugas yang cocok. Sebutkan judul yang lebih spesifik atau pilih tugas lewat Cari waktu.")
 
-    if matches:
-        task = matches[0]
+    task = matches[0] if matches else None
+    if task is not None:
         duration, count, deadline = task.duration_minutes, task.session_count, task.due_at
         if (intent.duration_minutes is not None and intent.duration_minutes != duration) or (
             intent.session_count is not None and intent.session_count != count
@@ -443,4 +524,4 @@ def personal_assistant(
             latest_start=datetime.combine(end, available_until, WIB),
         )
 
-    return AssistantReply(suggestion=search_schedule(token, duration, count, deadline, window))
+    return AssistantReply(suggestion=search_schedule(token, duration, count, deadline, window, task=task))

@@ -9,6 +9,8 @@ type TaskTimeSearchProps = { url: string; token: string; id: string; sessionCoun
 export function TaskTimeSearch({ url, token, id, sessionCount }: TaskTimeSearchProps) {
   const daily = sessionCount > 1
   const [searching, setSearching] = useState(false)
+  const [savingSchedule, setSavingSchedule] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
   const [suggestion, setSuggestion] = useState<Suggestion>()
   const [error, setError] = useState('')
   const request = useRef<AbortController>(null)
@@ -17,7 +19,7 @@ export function TaskTimeSearch({ url, token, id, sessionCount }: TaskTimeSearchP
 
   async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (searching) return
+    if (searching || savingSchedule) return
 
     setSuggestion(undefined)
     setError('')
@@ -73,8 +75,9 @@ export function TaskTimeSearch({ url, token, id, sessionCount }: TaskTimeSearchP
   return (
     <form
       id={id}
+      ref={form}
       aria-label="Rentang pencarian waktu"
-      aria-busy={searching}
+      aria-busy={searching || savingSchedule}
       className="mx-4 mb-4 rounded-lg border border-indigo-100 bg-indigo-50/60 p-4 sm:mx-6"
       onSubmit={search}
       onChange={() => {
@@ -82,7 +85,7 @@ export function TaskTimeSearch({ url, token, id, sessionCount }: TaskTimeSearchP
         setError('')
       }}
     >
-      <fieldset disabled={searching} className="min-w-0">
+      <fieldset disabled={searching || savingSchedule} className="min-w-0">
         <legend className="text-sm font-semibold text-slate-900">{daily ? `Cari ${sessionCount} sesi pada hari berbeda` : 'Rentang waktu mulai'}</legend>
         <p className="mt-1 text-sm text-slate-600">
           {daily
@@ -126,7 +129,17 @@ export function TaskTimeSearch({ url, token, id, sessionCount }: TaskTimeSearchP
       </fieldset>
 
       {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
-      {suggestion && <ScheduleResult suggestion={suggestion} />}
+      {suggestion && (
+        <ScheduleResult
+          suggestion={suggestion}
+          token={token}
+          onSavingChange={setSavingSchedule}
+          onRetry={() => {
+            setSuggestion(undefined)
+            form.current?.querySelector('input')?.focus()
+          }}
+        />
+      )}
     </form>
   )
 }
