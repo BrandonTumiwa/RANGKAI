@@ -2,7 +2,7 @@ import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { PersonalTasks } from './PersonalTasks'
+import { PersonalWorkspace } from './PersonalWorkspace'
 import { supabase } from './supabase'
 import './index.css'
 
@@ -102,7 +102,7 @@ function AccountProfile({
 
   if (profile) {
     return (
-      <PersonalTasks
+      <PersonalWorkspace
         token={token}
         displayName={profile.display_name}
         email={session.user.email}
