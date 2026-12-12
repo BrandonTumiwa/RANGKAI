@@ -53,6 +53,20 @@ export function TeamCalendar({ tasks, nameOf, zone, week, onWeekChange, onOpenTa
         <div>
           <h2 className="font-semibold">{weekLabel.formatRange(dateStamp(week), dateStamp(addDays(week, 6)))}</h2>
           <p className="text-sm text-slate-600">Deadline dan sesi disetujui · {zoneLabel(zone)}</p>
+          <ul className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700" aria-label="Keterangan penanda kalender">
+            <li className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2.5 rounded-xs border border-amber-200 bg-amber-100" />
+              Deadline
+            </li>
+            <li className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2.5 rounded-xs border border-indigo-200 border-l-2 border-l-indigo-600 bg-indigo-50" />
+              Sesi aktif
+            </li>
+            <li className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2.5 rounded-xs border border-amber-200 border-l-2 border-l-violet-600 bg-amber-50" />
+              Terdampak / menunggu pengganti
+            </li>
+          </ul>
         </div>
         <div className="flex flex-wrap gap-2" aria-label="Navigasi pekan Tim" role="group">
           <button type="button" className={secondaryButton} aria-label="Pekan sebelumnya" onClick={() => onWeekChange(addDays(week, -7))}>‹</button>
@@ -81,24 +95,47 @@ export function TeamCalendar({ tasks, nameOf, zone, week, onWeekChange, onOpenTa
               </section>}
               {items.length > 0 && <section className="p-2">
               <h4 className="px-1 pb-1 text-xs font-semibold text-slate-700">Sesi disetujui</h4>
-              <ul className="space-y-2">
+              <ul className="space-y-2.5">
                 {items.map(({ task, start, end, time }) => {
                   const pending = task.proposals.find(proposal => proposal.status === 'pending')
-                  const replacementPending = pending?.old_starts_at && pending.old_ends_at
-                    && Date.parse(pending.old_starts_at) === start && Date.parse(pending.old_ends_at) === end
+                  const replacementPending = Boolean(pending?.old_starts_at && pending.old_ends_at
+                    && Date.parse(pending.old_starts_at) === start && Date.parse(pending.old_ends_at) === end)
+                  const needsReplacement = Boolean(!replacementPending && task.unavailability && task.work_status !== 'done' && !task.cancelled_at)
+                  const affected = replacementPending || needsReplacement
+                  const lastProposal = task.proposals[0]
+                  const retryIssue = needsReplacement && !pending && (lastProposal?.status === 'conflict' || lastProposal?.status === 'rejected')
+                    ? lastProposal.status
+                    : null
                   const action = replacementPending && isLeader ? 'Tinjau usulan'
                     : !pending && task.assignee_id === userId && task.work_status !== 'done' ? 'Cari waktu pengganti' : 'Lihat tugas'
-                  return <li key={task.id} className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-sm">
+                  const stripeColor = replacementPending
+                    ? 'bg-violet-600'
+                    : needsReplacement
+                    ? 'bg-amber-900'
+                    : 'bg-indigo-600'
+                  return <li key={task.id} className={`relative overflow-hidden rounded-lg border py-2.5 pr-2.5 pl-3.5 text-sm ${affected
+                    ? 'border-amber-200 bg-amber-50/40'
+                    : 'border-indigo-200 bg-indigo-50/60'}`}>
+                  <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${stripeColor}`} />
                   <time dateTime={new Date(start).toISOString()} className="block text-xs font-medium tabular-nums text-indigo-800 wrap-anywhere">{time}</time>
-                  <p className="mt-1 font-semibold wrap-anywhere">{task.title}</p>
-                  <p className="text-xs text-slate-700 wrap-anywhere">{nameOf(task.assignee_id)}</p>
-                  {task.unavailability && <div className="mt-2 space-y-1 border-t border-indigo-200 pt-2">
-                    <p className="text-xs font-semibold text-slate-900">Jadwal lama · {replacementPending ? 'Pengganti menunggu persetujuan' : 'Perlu pengganti'}</p>
-                    <button type="button" className="rounded text-left text-xs font-semibold text-indigo-900 underline wrap-anywhere focus-visible:outline-2 focus-visible:outline-indigo-600"
+                  <p className="mt-1 leading-snug font-semibold wrap-anywhere">{task.title}</p>
+                  <p className="mt-0.5 text-xs text-slate-700 wrap-anywhere">{nameOf(task.assignee_id)}</p>
+                  {affected && <div className="mt-2 space-y-1.5 border-t border-amber-200 pt-2">
+                    <span className={`inline-block max-w-full rounded-md px-2 py-0.5 text-[11px] leading-snug font-semibold whitespace-normal ${replacementPending
+                      ? 'bg-violet-100 text-violet-900'
+                      : 'bg-amber-100 text-amber-900'}`}>
+                      {replacementPending ? 'Pengganti menunggu persetujuan' : 'Perlu pengganti'}
+                    </span>
+                    {retryIssue && (
+                      <p className="text-xs leading-snug text-slate-700">
+                        {retryIssue === 'conflict' ? 'Bentrok · Waktu usulan tidak tersedia.' : 'Usulan terakhir ditolak.'}
+                      </p>
+                    )}
+                    <button type="button" className="block rounded py-0.5 text-left text-xs font-semibold text-indigo-900 underline underline-offset-2 wrap-anywhere focus-visible:outline-2 focus-visible:outline-indigo-600"
                       onClick={() => onOpenTask(task.id, action === 'Tinjau usulan' ? 'review' : action === 'Cari waktu pengganti' ? 'replacement' : 'detail')}>{action}</button>
                   </div>}
-                  {task.work_status === 'done' && <div className="mt-1"><TeamWorkStatusBadge status={task.work_status} /></div>}
-                  {task.cancelled_at && <div className="mt-1"><TeamCancelledBadge /></div>}
+                  {task.work_status === 'done' && <div className="mt-1.5"><TeamWorkStatusBadge status={task.work_status} /></div>}
+                  {task.cancelled_at && <div className="mt-1.5"><TeamCancelledBadge /></div>}
                 </li>
                 })}
               </ul>

@@ -105,8 +105,9 @@ export function UnavailabilityForm({ task, zone, request, busy, saved, primary =
           setReview(undefined)
           setError('')
         }}>
-          <option value="task">Tugas ini</option><option value="range">Rentang waktu</option>
+          <option value="task">Sesi tugas ini</option><option value="range">Beberapa sesi dalam rentang waktu</option>
         </select>
+        <span className="mt-1 block text-xs font-normal text-slate-600">Opsi kedua memeriksa seluruh sesi yang terkena dampak dalam rentang waktu tersebut.</span>
       </label>}
       {mode === 'task' && task?.slot && <p><strong>{task.title}</strong> · <SessionTime slot={task.slot} zone={zone} /></p>}
       {mode === 'range' && <WindowFields zone={zone} />}
@@ -220,7 +221,8 @@ export function ReplacementSearch({ report, tasks, zone, request, busy, nameOf, 
     </ul>
     <form className="mt-3 space-y-2" onSubmit={event => void search(event)}>
       <fieldset disabled={working || busy || summarizing}>
-        <legend className="mb-1 font-medium">Rentang pencarian ({zoneLabel(zone)})</legend>
+        <legend className="mb-1 font-medium">Rentang pencarian jadwal baru ({zoneLabel(zone)})</legend>
+        <p className="mb-2 text-xs text-slate-600">Jam ini menentukan kapan Anda bisa dijadwalkan ulang.</p>
         <WindowFields zone={zone} showZone={false} onValueChange={() => { setPlan(undefined); setError(''); setSummaryError('') }} />
       </fieldset>
       <button className={primaryButton} disabled={working || busy || summarizing}>{working && !plan ? 'Mencari…' : 'Periksa waktu tersedia'}</button>

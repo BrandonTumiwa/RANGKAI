@@ -215,7 +215,8 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
   const member = current?.members.some(person => person.id === viewFilters.member) ? viewFilters.member : ''
   const scheduleMember = current?.members.some(person => person.id === viewFilters.scheduleMember) ? viewFilters.scheduleMember : ''
   const week = weeks[`${selected}:${zone}`] ?? mondayOf(localDate(Date.now(), zone))
-  const pendingCount = current?.tasks.filter(task => !task.cancelled_at && task.proposals.some(proposal => proposal.status === 'pending')).length ?? 0
+  const pendingTasks = current?.tasks.filter(task => !task.cancelled_at && task.proposals.some(proposal => proposal.status === 'pending')) ?? []
+  const pendingCount = pendingTasks.length
   const cancelledCount = current?.tasks.filter(task => task.cancelled_at).length ?? 0
   const visibleTasks = current?.tasks.filter(task => (viewFilters.scope === 'all' || task.assignee_id === current.user_id)
     && (!member || task.assignee_id === member)
@@ -623,6 +624,41 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
             <h2 className="font-semibold">{current.role === 'leader' ? 'Menunggu persetujuan' : 'Tugas yang perlu diajukan'}</h2>
             <p className="mt-1 text-sm text-slate-600">{current.role === 'leader' ? `${pendingCount} usulan menunggu keputusan.`
               : proposalsToSubmit.length ? `${proposalsToSubmit.length} tugas perlu diajukan atau diajukan ulang.` : 'Tidak ada tugas yang perlu usulan jadwal.'}</p>
+            {current.role === 'leader' && pendingTasks.length > 0 && (
+              <ul className="mt-3 space-y-2" aria-label="Daftar usulan menunggu keputusan">
+                {pendingTasks.map(task => {
+                  const pending = task.proposals.find(proposal => proposal.status === 'pending')
+                  const isReplacement = Boolean(task.slot || (pending?.old_starts_at && pending?.old_ends_at))
+                  return (
+                    <li
+                      key={task.id}
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm ${isReplacement
+                        ? 'border-violet-200 bg-violet-50/40'
+                        : 'border-slate-200 bg-slate-50/80'}`}
+                    >
+                      <div className="min-w-0 flex-1 basis-40">
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${isReplacement
+                          ? 'bg-violet-100 text-violet-900'
+                          : 'bg-indigo-100 text-indigo-900'}`}>
+                          <span aria-hidden="true">✦</span>
+                          {isReplacement ? 'Pengganti' : 'Usulan awal'}
+                        </span>
+                        <p className="mt-1 font-semibold wrap-anywhere text-slate-950">{task.title}</p>
+                        <p className="text-xs text-slate-600 wrap-anywhere">{nameOf(task.assignee_id)}</p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Tinjau ${task.title}`}
+                        className={`${secondaryButton} shrink-0 px-3 py-1.5 text-xs`}
+                        onClick={() => openTask(task.id, 'review')}
+                      >
+                        Tinjau
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
             {current.role === 'member' && proposalsToSubmit.length > 0 && <ul className="mt-2 space-y-2">
               {proposalsToSubmit.map(task => <li key={task.id}>
                 <button type="button" className="rounded-sm text-left text-sm font-medium text-indigo-800 underline wrap-anywhere"
@@ -634,7 +670,7 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
             <button type="button" className={`${primaryButton} mt-3`} onClick={() => {
               updateFilters({ scope: current.role === 'leader' ? 'all' : 'mine', member: '', pending: current.role === 'leader' && pendingCount > 0, activeOnly: false, cancelled: false })
               setTab('Tugas')
-            }}>{current.role === 'leader' && pendingCount > 0 ? 'Tinjau usulan' : current.role === 'leader' ? 'Lihat tugas tim' : 'Buka tugas saya'}</button>
+            }}>{current.role === 'leader' && pendingCount > 0 ? 'Tinjau semua usulan' : current.role === 'leader' ? 'Lihat tugas tim' : 'Buka tugas saya'}</button>
           </section>
           <section className={card}>
             <h2 className="font-semibold">Jadwal disetujui</h2>
@@ -756,6 +792,7 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
         {current.role === 'leader' && current.members.some(member => member.role === 'member') && (
           <details className={card} key={selected + zone}>
             <summary className="cursor-pointer font-semibold">Tugaskan pekerjaan</summary>
+            <p className="mt-1 text-xs text-slate-600">Tugas biasa cukup dengan judul, penanggung jawab, dan deadline.</p>
             <form key={assignmentFormVersion} className="mt-3" onSubmit={event => void assign(event)}>
             <fieldset className="space-y-3" disabled={assigning} aria-busy={assigning}>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -862,17 +899,55 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
               </p>
               {!(canRequestDeadline(task) && task.deadline_requests.some(item => item.status === 'pending')) &&
                 <p className="mt-1 text-sm text-slate-700">Deadline berlaku · <time dateTime={task.due_at}>{formatInstant(Date.parse(task.due_at), zone)} {zoneLabel(zone)}</time></p>}
-              {task.duration_minutes !== null && <section aria-label="Jadwal tugas" className="mt-3 space-y-2 border-y border-slate-100 py-3 text-sm">
-                {task.slot && <p className="flex flex-wrap gap-x-2 gap-y-1">
-                  <strong>{task.cancelled_at ? 'Riwayat jadwal' : replacement || pending ? 'Jadwal lama disetujui' : 'Jadwal disetujui'}</strong>
-                  <SessionTime slot={task.slot} zone={zone} />
-                </p>}
-                {activeTask && !task.slot && !pending && !retry && <p className="text-slate-600">Belum ada usulan jadwal</p>}
-                {pending && <p className="flex flex-wrap gap-x-2 gap-y-1 focus-visible:outline-2 focus-visible:outline-indigo-600"
-                  data-task-review={current.role !== 'leader' || task.cancelled_at ? '' : undefined} tabIndex={-1}>
-                  <strong>{task.slot ? 'Usulan baru' : 'Jam yang diajukan'}</strong>
-                  <SessionTime slot={pending} zone={zone} />
-                </p>}
+              {task.duration_minutes !== null && (() => {
+                const currentSlot = task.slot ?? (pending?.old_starts_at && pending?.old_ends_at
+                  ? { starts_at: pending.old_starts_at, ends_at: pending.old_ends_at }
+                  : null)
+                const isReplacementProposal = Boolean(pending && currentSlot)
+                return <section aria-label="Jadwal tugas" className="mt-3 space-y-2.5 border-y border-slate-100 py-3 text-sm">
+                {pending ? (
+                  isReplacementProposal && currentSlot ? (
+                    <div className="space-y-2">
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <p className="text-xs font-semibold text-slate-700">Jadwal saat ini</p>
+                            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-800">Berlaku saat ini</span>
+                          </div>
+                          <p className="mt-1.5 font-medium text-slate-950"><SessionTime slot={currentSlot} zone={zone} /></p>
+                        </div>
+                        <div
+                          className="rounded-xl border border-dashed border-violet-300 bg-violet-50/40 p-3 focus-visible:outline-2 focus-visible:outline-indigo-600"
+                          data-task-review={current.role !== 'leader' || task.cancelled_at ? '' : undefined}
+                          tabIndex={current.role !== 'leader' || task.cancelled_at ? -1 : undefined}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <p className="text-xs font-semibold text-violet-900">Usulan pengganti</p>
+                            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-900">Menunggu keputusan</span>
+                          </div>
+                          <p className="mt-1.5 font-medium text-slate-950"><SessionTime slot={pending} zone={zone} /></p>
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-600">Pengganti masuk Kalender setelah persetujuan berhasil.</p>
+                    </div>
+                  ) : (
+                    <div
+                      className="rounded-xl border border-dashed border-indigo-200 bg-indigo-50/40 p-3 focus-visible:outline-2 focus-visible:outline-indigo-600"
+                      data-task-review={current.role !== 'leader' || task.cancelled_at ? '' : undefined}
+                      tabIndex={current.role !== 'leader' || task.cancelled_at ? -1 : undefined}
+                    >
+                      <p className="text-xs font-semibold text-indigo-900">Jam yang diajukan</p>
+                      <p className="mt-1 font-medium text-slate-950"><SessionTime slot={pending} zone={zone} /></p>
+                    </div>
+                  )
+                ) : task.slot ? (
+                  <p className="flex flex-wrap gap-x-2 gap-y-1">
+                    <strong>{task.cancelled_at ? 'Riwayat jadwal' : replacement ? 'Jadwal saat ini' : 'Jadwal disetujui'}</strong>
+                    <SessionTime slot={task.slot} zone={zone} />
+                  </p>
+                ) : activeTask && !retry ? (
+                  <p className="text-slate-600">Belum ada usulan jadwal</p>
+                ) : null}
                 {pending && current.role === 'leader' && !task.cancelled_at && <details data-review-disclosure="">
                   <summary className={`${primaryButton} inline-flex cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>Tinjau usulan</summary>
                   <div className="mt-2 flex flex-wrap gap-2 focus-visible:outline-2 focus-visible:outline-indigo-600"
@@ -881,8 +956,10 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
                     <button type="button" className={secondaryButton} disabled={busy} onClick={() => void decide(pending.id, false)}>Tolak</button>
                   </div>
                 </details>}
-                {retry && <p role="status" className="rounded bg-amber-50 p-2 text-amber-900">
-                  {task.proposals[0].status === 'conflict' ? 'Bentrok · Waktu usulan tidak tersedia.' : 'Usulan terakhir ditolak.'}
+                {retry && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-950">
+                  {task.proposals[0].status === 'conflict'
+                    ? `Bentrok · Waktu usulan tidak tersedia.${task.slot ? ' Jadwal saat ini tetap berlaku.' : ''}`
+                    : `Usulan terakhir ditolak.${task.slot ? ' Jadwal saat ini tetap berlaku.' : ''}`}
                 </p>}
                 {primaryReport && absenceForm}
                 {canPropose && !pending && replacement && <ReplacementSearch key={`replacement-${zone}-${replacement.report_id}`}
@@ -893,7 +970,29 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
                 {group && group.tasks.length + group.pending.filter(item => !group.tasks.some(entry => entry.id === item.task_id)).length > 1 &&
                   <button type="button" className="block cursor-pointer rounded font-medium text-indigo-800 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-indigo-600"
                     onClick={() => { setFocusReport(group.report.report_id); setTab('Ringkasan') }}>Lihat rencana bersama</button>}
-              </section>}
+              </section>
+              })()}
+              {task.duration_minutes === null && !task.cancelled_at && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-slate-800">Progres tugas</span>
+                    <TeamWorkStatusBadge status={task.work_status} />
+                    {task.checklist.length > 0 && (
+                      <span className="text-slate-600 tabular-nums">
+                        {task.checklist.filter(item => item.completed).length} dari {task.checklist.length} item selesai
+                      </span>
+                    )}
+                  </div>
+                  {task.checklist.length > 0 && (
+                    <progress
+                      aria-label="Progres checklist"
+                      value={task.checklist.filter(item => item.completed).length}
+                      max={task.checklist.length}
+                      className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 accent-indigo-600 [&::-moz-progress-bar]:bg-indigo-600 [&::-webkit-progress-bar]:bg-slate-200 [&::-webkit-progress-value]:bg-indigo-600"
+                    />
+                  )}
+                </div>
+              )}
               {task.duration_minutes === null && <TeamDeadlineRequests key={zone} task={task} zone={zone}
                 canSend={task.assignee_id === current.user_id && canRequestDeadline(task)}
                 canDecide={current.role === 'leader'} busy={busy} nameOf={nameOf}
