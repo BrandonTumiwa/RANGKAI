@@ -7,7 +7,7 @@ import { TeamNotifications } from './TeamNotifications'
 import { priorities, secondaryButton } from './personalStyles'
 import type { Priority } from './personalStyles'
 import { preferredZone, rememberZone } from './personalTime'
-import { Settings, ZoneSelect } from './Settings'
+import { Settings } from './Settings'
 import type { ThemePreference } from './preferences'
 
 type WorkspaceProps = {
@@ -83,12 +83,11 @@ export function PersonalWorkspace({
     <div className="rangkai-workspace min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-7">
-          <a href="#hari-ini" className="flex items-center gap-3 rounded-lg">
-            <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-indigo-600 text-sm font-bold text-white">R</span>
-            <span className="text-lg font-semibold tracking-tight">Rangkai</span>
+          <a href="#hari-ini" className="flex items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
+            <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-bold text-white shadow-xs">R</span>
+            <span className="text-lg font-bold tracking-tight text-slate-950">Rangkai</span>
           </a>
           <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">
-            <ZoneSelect compact zone={zone} onChange={changeZone} />
             <div className="min-w-0 max-w-44 sm:max-w-64">
               <p className="truncate text-sm font-semibold" title={displayName}>{displayName}</p>
               <p className="truncate text-xs text-slate-600" title={email}>{email}</p>
@@ -111,11 +110,17 @@ export function PersonalWorkspace({
                   <a
                     href={`#${item.id}`}
                     aria-current={view === item.id ? 'page' : undefined}
-                    className={`block rounded-lg px-3 py-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-indigo-600 ${
-                      view === item.id ? 'bg-indigo-50 text-indigo-800' : 'text-slate-700 hover:bg-slate-50'
+                    className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-indigo-600 ${
+                      view === item.id
+                        ? 'bg-indigo-50 text-indigo-900 ring-1 ring-inset ring-indigo-200'
+                        : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >
-                    {item.label}
+                    <span
+                      aria-hidden="true"
+                      className={`size-1.5 shrink-0 rounded-full ${view === item.id ? 'bg-violet-600' : 'bg-transparent'}`}
+                    />
+                    <span>{item.label}</span>
                   </a>
                 </li>
               ))}
@@ -135,7 +140,7 @@ export function PersonalWorkspace({
               <TeamWorkspace token={token} zone={zone} active={view === 'tim'} taskLink={teamTaskLink} />
             </Suspense>
           </div>}
-          <div className={view === 'hari-ini' ? 'grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(21rem,25rem)] xl:gap-6' : undefined}>
+          <div className={view === 'hari-ini' ? 'grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(23rem,28rem)] xl:gap-6' : undefined}>
             {view === 'hari-ini' && <Today token={token} zone={zone} />}
             <div className="min-w-0" hidden={view !== 'asisten' && view !== 'hari-ini'}>
               <PersonalAssistant token={token} zone={zone} embedded={view === 'hari-ini'} />

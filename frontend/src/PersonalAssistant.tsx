@@ -32,7 +32,7 @@ type DailyPlan = {
 const planDate = new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', dateStyle: 'long' })
 
 function PlanPriority({ priority }: { priority: Priority }) {
-  return <span className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${priorities[priority].badge}`}>
+  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${priorities[priority].badge}`}>
     <span className="sr-only">Prioritas </span>{priorities[priority].label}
   </span>
 }
@@ -49,95 +49,165 @@ function DailyPlanResult({ plan, zone, details, token, onEdit, saving, onSavingC
   const [confirmation, setConfirmation] = useState<string>()
   const [saved, setSaved] = useState<Record<string, string>>({})
   const proposed = plan.scheduled.filter(item => !item.is_saved && !(item.task_id && saved[item.task_id]))
+  const savedItems = plan.scheduled.filter(item => item.is_saved || Boolean(item.task_id && saved[item.task_id]))
   const canCreateTask = proposed.some(item => !item.task_id && item.kind !== 'fixed')
   const displayTime = (stamp: string) => localDate(Date.parse(stamp), zone) === plan.date
     ? formatClock(Date.parse(stamp), zone) : formatInstant(Date.parse(stamp), zone)
+
   return (
-    <section ref={details} tabIndex={-1} className="mt-5 scroll-mt-4 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/30 p-3 sm:p-4" aria-label="Rencana harian">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2 className="font-semibold">Rencana harian · {planDate.format(dateStamp(plan.date))}</h2>
-        <button type="button" className={secondaryButton} onClick={onEdit} disabled={saving}>Ubah rencana</button>
+    <section ref={details} tabIndex={-1} className="mt-5 scroll-mt-4 rounded-2xl border border-violet-200 bg-slate-50/80 p-3.5 sm:p-4" aria-label="Rencana harian">
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-slate-950">Usulan rencana harian · {planDate.format(dateStamp(plan.date))}</h2>
+          <p className="mt-0.5 text-xs text-slate-600">
+            {savedItems.length} tersimpan · {proposed.length} usulan belum tersimpan
+            {plan.deferred.length > 0 && ` · ${plan.deferred.length} belum muat`}
+          </p>
+        </div>
+        <button type="button" className={`${secondaryButton} px-3 py-1.5 text-xs`} onClick={onEdit} disabled={saving}>Ubah rencana</button>
       </div>
-      {canCreateTask && <p className="mt-1 text-xs text-slate-600">Pilih Buat tugas, lalu buka Cari waktu pada tugas baru. Sesi masuk Kalender setelah slot dikonfirmasi.</p>}
-      {plan.time_zone !== zone && <p className="mt-1 text-xs text-slate-600">Hari rencana di {zoneLabel(plan.time_zone)} · Jam ditampilkan di {zoneLabel(zone)}</p>}
-      {plan.assumptions.map(assumption => <p key={assumption} className="mt-2 text-sm text-slate-600">{assumption}</p>)}
-      <ul className="mt-3 divide-y divide-slate-100">
-        {plan.scheduled.map(item => (
-          <li key={`${item.starts_at}-${item.title}`} className={`flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-sm ${item.is_saved || (item.task_id && saved[item.task_id]) ? 'bg-slate-100/70 px-2' : ''}`}>
-            <span className="shrink-0 tabular-nums text-slate-700">
-              {displayTime(item.starts_at)}–{displayTime(item.ends_at)} {zoneLabel(zone)}
-            </span>
-            <div className="min-w-0">
-              <p className="font-medium wrap-anywhere">{item.title}</p>
-              <p className="text-xs text-slate-600">
-                {item.is_saved || (item.task_id && saved[item.task_id]) ? (
-                  <span className="font-medium text-slate-800">{item.kind === 'task' ? 'Tugas terjadwal' : 'Agenda tersimpan'}</span>
-                ) : item.kind === 'fixed' ? 'Agenda tetap' : item.kind === 'required' ? 'Wajib'
-                  : item.deadline ? 'Bertenggat' : item.has_time_constraint ? 'Ada batas waktu' : 'Fleksibel'}
-                {item.priority && <PlanPriority priority={item.priority} />}
-                {item.deadline && (
-                  <> · Tenggat <time dateTime={item.deadline}>{formatInstant(Date.parse(item.deadline), zone)} {zoneLabel(zone)}</time></>
+
+      {plan.recommendation && (
+        <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-sm text-violet-950">
+          <p className="text-xs font-semibold tracking-wide text-violet-800 uppercase">Mulai lebih dulu</p>
+          <p className="mt-0.5 font-semibold wrap-anywhere">{plan.recommendation.title}</p>
+          <p className="mt-0.5 text-xs text-violet-900 sm:text-sm">{plan.recommendation.reason}</p>
+        </div>
+      )}
+
+      {canCreateTask && (
+        <p className="mt-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+          Pilih <strong>Buat tugas</strong> untuk aktivitas baru, lalu buka <strong>Cari waktu</strong>. Sesi masuk Kalender setelah slot dikonfirmasi.
+        </p>
+      )}
+      {plan.time_zone !== zone && <p className="mt-2 text-xs text-slate-600">Hari rencana di {zoneLabel(plan.time_zone)} · Jam ditampilkan di {zoneLabel(zone)}</p>}
+      {plan.assumptions.map(assumption => <p key={assumption} className="mt-2 text-xs text-slate-600">{assumption}</p>)}
+
+      {plan.scheduled.length === 0 ? (
+        <p className="mt-3 rounded-xl border border-dashed border-slate-200 bg-white p-3.5 text-sm text-slate-600">
+          Belum ada blok terjadwal atau usulan slot yang muat pada jam senggang ini.
+        </p>
+      ) : (
+        <ol className="mt-3 space-y-2.5" aria-label="Urutan jadwal dan usulan">
+          {plan.scheduled.map(item => {
+            const isSaved = item.is_saved || Boolean(item.task_id && saved[item.task_id])
+            const confirming = !item.is_saved && item.task_id && item.can_save && confirmation === item.task_id
+            return (
+              <li
+                key={`${item.starts_at}-${item.title}`}
+                className={`rounded-xl border p-3 text-sm ${isSaved
+                  ? 'border-slate-200 bg-slate-100/80'
+                  : 'border-dashed border-violet-300 bg-violet-50/40 shadow-xs'}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold tabular-nums text-slate-700">
+                    {displayTime(item.starts_at)}–{displayTime(item.ends_at)} {zoneLabel(zone)}
+                  </span>
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${isSaved
+                    ? 'bg-slate-200 text-slate-800'
+                    : 'bg-violet-100 text-violet-900'}`}>
+                    <span aria-hidden="true">{isSaved ? '✓' : '✦'}</span>
+                    {isSaved ? (item.kind === 'task' ? 'Sesi tersimpan' : 'Agenda tersimpan') : 'Usulan · Belum tersimpan'}
+                  </span>
+                </div>
+
+                <p className="mt-1.5 font-semibold wrap-anywhere text-slate-950">{item.title}</p>
+
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+                  <span>
+                    {isSaved ? (item.kind === 'task' ? 'Tugas terjadwal' : 'Agenda tetap di kalender')
+                      : item.kind === 'fixed' ? 'Agenda tetap'
+                      : item.kind === 'required' ? 'Kebutuhan wajib'
+                      : item.deadline ? 'Bertenggat'
+                      : item.has_time_constraint ? 'Ada batas waktu' : 'Fleksibel'}
+                  </span>
+                  {item.priority && <PlanPriority priority={item.priority} />}
+                  {item.deadline && (
+                    <span>· Tenggat <time dateTime={item.deadline}>{formatInstant(Date.parse(item.deadline), zone)} {zoneLabel(zone)}</time></span>
+                  )}
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  {item.task_id && saved[item.task_id] && confirmation !== item.task_id ? (
+                    <a href={calendarLink(saved[item.task_id], zone)} className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-slate-50">
+                      Lihat di Kalender
+                    </a>
+                  ) : !item.is_saved && item.task_id && item.can_save && confirmation !== item.task_id ? (
+                    <button type="button" disabled={saving} className={`${primaryButton} px-3 py-1.5 text-xs`}
+                      onClick={() => setConfirmation(item.task_id ?? undefined)}>Simpan ke Kalender</button>
+                  ) : !item.is_saved && item.task_id && !item.can_save ? (
+                    <a href={`#tugas-personal?task=${item.task_id}&aksi=cari`} className="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100">
+                      Cari waktu di Tugas Personal
+                    </a>
+                  ) : !item.is_saved && !item.task_id && (
+                    <a
+                      href={item.kind === 'fixed' ? calendarLink(item.starts_at, zone) : `#tugas-personal?${new URLSearchParams({
+                        baru: '1', judul: item.title, menit: String((Date.parse(item.ends_at) - Date.parse(item.starts_at)) / 60000),
+                        prioritas: item.priority ?? 'medium',
+                      })}`}
+                      className="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+                    >
+                      {item.kind === 'fixed' ? 'Tambah agenda dari Kalender' : 'Buat tugas'}
+                    </a>
+                  )}
+                </div>
+
+                {confirming && (
+                  <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50/60 p-3">
+                    <ScheduleResult
+                      suggestion={{ task: { id: item.task_id!, title: item.title }, slots: [item], requested_sessions: 1,
+                        missing_sessions: 0, time_zone: plan.time_zone, message: null }}
+                      token={token} zone={zone} onRetry={onEdit} onSavingChange={onSavingChange}
+                      onSaved={result => {
+                        const id = item.task_id
+                        if (id) setSaved(current => ({ ...current, [id]: result.starts_at }))
+                      }}
+                      saveLabel="Konfirmasi simpan"
+                    />
+                    {!saved[item.task_id!] && <button type="button" disabled={saving} className={`${secondaryButton} mt-2 px-3 py-1.5 text-xs`}
+                      onClick={() => setConfirmation(undefined)}>Kembali ke hasil</button>}
+                  </div>
                 )}
-              </p>
-              {item.task_id && saved[item.task_id] && confirmation !== item.task_id ? (
-                <a href={calendarLink(saved[item.task_id], zone)} className="mt-1 inline-block font-semibold underline">Lihat di Kalender</a>
-              ) : !item.is_saved && item.task_id && item.can_save && confirmation !== item.task_id ? (
-                <button type="button" disabled={saving} className={`${secondaryButton} mt-2`}
-                  onClick={() => setConfirmation(item.task_id ?? undefined)}>Simpan ke Kalender</button>
-              ) : !item.is_saved && item.task_id && !item.can_save ? (
-                <a href={`#tugas-personal?task=${item.task_id}&aksi=cari`} className="mt-1 inline-block font-semibold underline">
-                  Cari waktu di Tugas Personal
-                </a>
-              ) : !item.is_saved && !item.task_id && (
-                <a href={item.kind === 'fixed' ? calendarLink(item.starts_at, zone) : `#tugas-personal?${new URLSearchParams({
-                  baru: '1', judul: item.title, menit: String((Date.parse(item.ends_at) - Date.parse(item.starts_at)) / 60000),
-                  prioritas: item.priority ?? 'medium',
-                })}`}
-                  className="mt-1 inline-block font-semibold underline">{item.kind === 'fixed' ? 'Tambah agenda dari Kalender' : 'Buat tugas'}</a>
-              )}
-            </div>
-            {!item.is_saved && item.task_id && item.can_save && confirmation === item.task_id && (
-              <div className="w-full">
-                <ScheduleResult
-                  suggestion={{ task: { id: item.task_id, title: item.title }, slots: [item], requested_sessions: 1,
-                    missing_sessions: 0, time_zone: plan.time_zone, message: null }}
-                  token={token} zone={zone} onRetry={onEdit} onSavingChange={onSavingChange}
-                  onSaved={result => {
-                    const id = item.task_id
-                    if (id) setSaved(current => ({ ...current, [id]: result.starts_at }))
-                  }}
-                  saveLabel="Konfirmasi simpan"
-                />
-                {!saved[item.task_id] && <button type="button" disabled={saving} className={`${secondaryButton} mt-2`}
-                  onClick={() => setConfirmation(undefined)}>Kembali ke hasil</button>}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-      {plan.decision && plan.decision !== plan.recommendation?.reason && <p className="mt-3 text-sm text-indigo-900">{plan.decision}</p>}
+              </li>
+            )
+          })}
+        </ol>
+      )}
+
+      {plan.decision && plan.decision !== plan.recommendation?.reason && (
+        <p className="mt-3 text-sm text-indigo-900">{plan.decision}</p>
+      )}
+
       {plan.deferred.length > 0 && (
-        <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
-          <h3 className="font-semibold">Perlu ditunda atau disesuaikan</h3>
-          <ul className="mt-1 space-y-1">
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-950">
+          <div className="flex items-center gap-2">
+            <span aria-hidden="true" className="text-sm font-bold">!</span>
+            <h3 className="font-semibold">Belum muat · Perlu ditunda atau disesuaikan</h3>
+          </div>
+          <ul className="mt-2 space-y-2">
             {plan.deferred.map((item, index) => (
-              <li key={`${item.title}-${index}`} className="py-1">
-                <strong>{item.title}</strong>
-                {item.priority && <PlanPriority priority={item.priority} />}
-                {item.duration_unknown
-                  ? <><span className="ml-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950">Durasi belum diketahui</span>{' '}{item.reason}</>
-                  : item.overdue
-                  ? <span className="ml-2 inline-block rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-900">Lewat tenggat</span>
-                  : <span> · {item.reason}</span>}
+              <li key={`${item.title}-${index}`} className="rounded-lg border border-amber-200/80 bg-white/80 p-2.5 text-xs sm:text-sm">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <strong className="wrap-anywhere text-slate-950">{item.title}</strong>
+                  {item.priority && <PlanPriority priority={item.priority} />}
+                  {item.duration_unknown
+                    ? <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950">Durasi belum diketahui</span>
+                    : item.overdue
+                    ? <span className="inline-block rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-900">Lewat tenggat</span>
+                    : null}
+                </div>
+                {(!item.overdue || item.duration_unknown) && (
+                  <p className="mt-1 text-xs text-slate-700">{item.reason}</p>
+                )}
                 {item.deadline && (
-                  <p className="mt-0.5 text-xs">
+                  <p className="mt-1 text-xs text-slate-600">
                     Tenggat <time dateTime={item.deadline}>{formatInstant(Date.parse(item.deadline), zone)} {zoneLabel(zone)}</time>
                   </p>
                 )}
               </li>
             ))}
           </ul>
-          {plan.next_step && <p className="mt-2">{plan.next_step}</p>}
+          {plan.next_step && <p className="mt-2.5 text-xs font-medium">{plan.next_step}</p>}
         </div>
       )}
     </section>
@@ -338,67 +408,91 @@ export function PersonalAssistant({ token, zone, embedded = false }: { token: st
   }
 
   const Heading = embedded ? 'h2' : 'h1'
-  const inputZone = draft?.time_zone_explicit && typeof draft.time_zone === 'string' ? draft.time_zone : zone
+  const draftVisible = Boolean(editorOpen && draft)
   return (
-    <section aria-labelledby="assistant-title" className={`min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 ${embedded ? '' : 'max-w-3xl'}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Heading id="assistant-title" className="text-xl font-semibold tracking-tight">Asisten AI Personal</Heading>
-          <p className="mt-1 text-xs text-slate-600">Zona chat · {zoneLabel(inputZone)}{inputZone !== zone && ` · Tampilan ${zoneLabel(zone)}`}</p>
+    <section aria-labelledby="assistant-title" className={`@container min-w-0 overflow-hidden rounded-2xl border border-violet-200 bg-white shadow-sm ${embedded ? '' : 'max-w-3xl'}`}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-violet-200 bg-violet-50/70 px-5 py-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-violet-600 text-white shadow-xs">
+            <svg viewBox="0 0 20 20" fill="none" className="size-5">
+              <path d="M10 2.5 11.8 7l4.7 1.8-4.7 1.8L10 15.2l-1.8-4.6L3.5 8.8 8.2 7 10 2.5Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <Heading id="assistant-title" className="min-w-0 text-lg font-semibold tracking-tight text-slate-950 sm:text-xl">Asisten AI Personal</Heading>
         </div>
-        {(messages.length > 0 || text || draft) && <button type="button" onClick={resetChat} disabled={savingSchedule} className={secondaryButton}>Mulai chat baru</button>}
-      </div>
-      {visiblePlan?.recommendation && (
-        <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50 px-3.5 py-3 text-sm text-indigo-950">
-          <p className="font-semibold wrap-anywhere">Kegiatan pertama dalam usulan · {visiblePlan.recommendation.title}</p>
-          <p className="mt-1">{visiblePlan.recommendation.reason}</p>
-          <button type="button" className="mt-2 rounded-sm font-semibold text-indigo-800 underline underline-offset-2"
-            onClick={() => { details.current?.focus({ preventScroll: true }); details.current?.scrollIntoView() }}>Lihat rincian rencana</button>
-        </div>
-      )}
-      {messages.length > 0 && (
-        <ol ref={history} aria-label="Riwayat chat" role="log" tabIndex={0} className="mt-4 max-h-60 space-y-2 overflow-y-auto rounded-lg p-1">
-          {messages.map((message, index) => (
-            <li key={index} className={`rounded-lg px-3 py-2.5 text-sm ${message.sender === 'user' ? 'ml-5 bg-indigo-50' : 'mr-5 bg-slate-50'}`}>
-              <p className="font-semibold">{message.sender === 'user' ? 'Anda' : 'Asisten'}</p>
-              <p className="mt-0.5 whitespace-pre-wrap break-words">{message.text}</p>
-              {message.changes && message.changes.length > 0 && (
-                <ul className="mt-2 list-disc space-y-1 pl-5">
-                  {message.changes.map((change, position) => <li key={position}>{change}</li>)}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-      <form className="mt-4" onSubmit={ask} aria-busy={searching}>
-        <label className="block text-sm font-medium">
-          {messages.length ? 'Pesan berikutnya' : 'Permintaan jadwal'}
-          <textarea
-            className={inputClass}
-            ref={input}
-            name="message"
-            rows={3}
-            maxLength={2000}
-            value={text}
-            onChange={event => setText(event.target.value)}
-            required
-            disabled={busy}
-            placeholder={messages.length ? 'Jawab atau koreksi rencana' : 'Hari ini enaknya ngapain dulu?'}
-          />
-        </label>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button className={primaryButton} type="submit" disabled={busy}>
-            {searching ? 'Membaca permintaan…' : failed ? 'Coba lagi' : 'Kirim'}
+        {(messages.length > 0 || text || draft) && (
+          <button type="button" onClick={resetChat} disabled={savingSchedule} className={`${secondaryButton} px-3 py-1.5 text-xs`}>
+            Mulai chat baru
           </button>
-          {failed && <button type="button" className={secondaryButton}
-            onClick={openEditor} disabled={busy}>Lanjutkan lewat formulir</button>}
-        </div>
-      </form>
-      {editorOpen && draft && <AssistantDraftEditor draft={draft} heading={heading} disabled={busy} planning={planning}
-        error={planError} onSubmit={calculate} onChange={next => { setDraft(next); setPlanError(undefined) }} />}
-      {visiblePlan && <DailyPlanResult plan={visiblePlan} zone={zone} details={details}
-        token={token} saving={savingSchedule} onSavingChange={setSavingSchedule} onEdit={openEditor} />}
+        )}
+      </div>
+
+      <div className="p-5 sm:p-6">
+        {messages.length > 0 && (
+          <ol ref={history} aria-label="Riwayat chat" role="log" tabIndex={0} className="max-h-72 space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3">
+            {messages.map((message, index) => (
+              <li
+                key={index}
+                className={message.sender === 'user'
+                  ? 'ml-6 rounded-2xl rounded-tr-sm bg-violet-600 px-3.5 py-2.5 text-sm text-white shadow-xs'
+                  : 'mr-4 rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-xs'}
+              >
+                <p className={`text-xs font-semibold ${message.sender === 'user' ? 'text-violet-100' : 'text-violet-800'}`}>
+                  {message.sender === 'user' ? 'Anda' : 'Asisten'}
+                </p>
+                <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed">{message.text}</p>
+                {message.changes && message.changes.length > 0 && (
+                  <ul className="mt-2 list-disc space-y-1 rounded-lg bg-slate-50 px-3 py-2 pl-6 text-xs text-slate-700">
+                    {message.changes.map((change, position) => <li key={position}>{change}</li>)}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {draftVisible && draft && (
+          <AssistantDraftEditor draft={draft} heading={heading} disabled={busy} planning={planning}
+            error={planError} onSubmit={calculate} onChange={next => { setDraft(next); setPlanError(undefined) }} />
+        )}
+
+        <form className={draftVisible ? 'mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5' : messages.length > 0 ? 'mt-4' : ''} onSubmit={ask} aria-busy={searching}>
+          <label className="block text-sm font-semibold text-slate-900">
+            {draftVisible ? 'Lanjutkan chat (opsional)' : messages.length ? 'Pesan berikutnya' : 'Permintaan jadwal'}
+            <textarea
+              className={inputClass}
+              ref={input}
+              name="message"
+              rows={draftVisible ? 2 : 3}
+              maxLength={2000}
+              value={text}
+              onChange={event => setText(event.target.value)}
+              required
+              disabled={busy}
+              placeholder={messages.length ? 'Jawab atau koreksi rencana' : 'Hari ini enaknya ngapain dulu?'}
+            />
+          </label>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button className={draftVisible ? secondaryButton : primaryButton} type="submit" disabled={busy}>
+              {searching ? 'Membaca permintaan…' : failed ? 'Coba lagi' : 'Kirim'}
+            </button>
+            {failed && <button type="button" className={secondaryButton}
+              onClick={openEditor} disabled={busy}>Lanjutkan lewat formulir</button>}
+            {visiblePlan && (
+              <button
+                type="button"
+                className="ml-auto text-xs font-semibold text-indigo-800 underline underline-offset-4"
+                onClick={() => { details.current?.focus({ preventScroll: true }); details.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }}
+              >
+                Lihat rincian rencana
+              </button>
+            )}
+          </div>
+        </form>
+
+        {visiblePlan && <DailyPlanResult plan={visiblePlan} zone={zone} details={details}
+          token={token} saving={savingSchedule} onSavingChange={setSavingSchedule} onEdit={openEditor} />}
+      </div>
     </section>
   )
 }

@@ -91,14 +91,33 @@ export function TeamNotifications({ token, zone, onRepeatLink }: { token: string
   }
 
   return <>
-    <button type="button" className={secondaryButton} aria-haspopup="dialog" onClick={() => {
-      dialog.current?.showModal()
-      void refresh()
-    }}>
-      Notifikasi
-      {!!inbox?.unread_count && <span className="ml-1.5 inline-block rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
-        {inbox.unread_count}<span className="sr-only"> belum dibaca</span>
-      </span>}
+    <button
+      type="button"
+      className="relative inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+      aria-haspopup="dialog"
+      aria-label={inbox?.unread_count ? `Notifikasi (${inbox.unread_count} belum dibaca)` : 'Notifikasi'}
+      title="Notifikasi"
+      onClick={() => {
+        dialog.current?.showModal()
+        void refresh()
+      }}
+    >
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="size-5">
+        <path
+          d="M10 3a4.5 4.5 0 0 0-4.5 4.5v2.3c0 .8-.3 1.6-.8 2.2l-.7.8h12l-.7-.8a3.5 3.5 0 0 1-.8-2.2V7.5A4.5 4.5 0 0 0 10 3Zm-1.8 11.5a2 2 0 0 0 3.6 0"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span className="sr-only">Notifikasi</span>
+      {!!inbox?.unread_count && (
+        <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-violet-600 px-1 text-[11px] leading-5 font-bold text-white ring-2 ring-white tabular-nums">
+          {inbox.unread_count}
+          <span className="sr-only"> belum dibaca</span>
+        </span>
+      )}
     </button>
     <dialog ref={dialog} aria-labelledby="team-inbox-heading"
       className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl backdrop:bg-slate-950/40">
