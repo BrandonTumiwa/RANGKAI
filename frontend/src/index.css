@@ -1,1 +1,59 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+[data-theme="dark"] .rangkai-workspace {
+  color-scheme: dark;
+  --color-white: #152034;
+  --color-slate-50: #0c1424;
+  --color-slate-100: #1e2b42;
+  --color-slate-200: #374760;
+  --color-slate-300: #71829b;
+  --color-slate-500: #9fadc2;
+  --color-slate-600: #acbad0;
+  --color-slate-700: #c3cfe2;
+  --color-slate-800: #d6e2f2;
+  --color-slate-900: #e9f0fa;
+  --color-slate-950: #f5f8ff;
+  --color-indigo-50: #202649;
+  --color-indigo-100: #2c3662;
+  --color-indigo-200: #45528a;
+  --color-indigo-300: #6c79a7;
+  --color-indigo-800: #b9c4ff;
+  --color-indigo-900: #d5ddff;
+  --color-indigo-950: #edf0ff;
+  --color-amber-50: #332617;
+  --color-amber-100: #49341b;
+  --color-amber-200: #79603e;
+  --color-amber-900: #ffdb94;
+  --color-amber-950: #fff0bd;
+  --color-emerald-50: #152e29;
+  --color-emerald-100: #1a3e35;
+  --color-emerald-800: #91e3c2;
+  --color-emerald-900: #b1f1d7;
+  --color-rose-50: #39222b;
+  --color-rose-100: #502c39;
+  --color-rose-200: #7c475b;
+  --color-rose-800: #ffb8c8;
+  --color-rose-900: #ffd5dd;
+  --color-rose-950: #ffecef;
+}
+
+[data-theme="dark"] .rangkai-workspace .text-white { color: #fff; }
+[data-theme="dark"] .rangkai-workspace .text-rose-700 { color: #fda4af; }
+[data-theme="dark"] .rangkai-workspace [class~="hover:bg-rose-800"]:hover { background-color: #9f1239; }
+[data-theme="dark"] .rangkai-workspace :focus-visible { outline-color: #a5b4fc; }
+[data-theme="dark"] .rangkai-workspace dialog::backdrop { background-color: rgb(3 8 18 / 72%); }
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-indigo-600);
+    outline-offset: 3px;
+  }
+}
+
+.team-task-card:has(> [data-task-detail][open]) .team-task-work-summary {
+  display: none;
+}

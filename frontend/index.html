@@ -1,8 +1,22 @@
 <!doctype html>
-<html lang="id">
+<html lang="id" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      html { color-scheme: light; background-color: #f8fafc; }
+      html[data-theme="dark"] { color-scheme: dark; background-color: #0c1424; }
+      body { margin: 0; }
+    </style>
+    <script>
+      // Resolve the same preference as React before the login shell can paint.
+      try {
+        const saved = localStorage.getItem('rangkai.theme')
+        if (saved === 'dark' || (saved === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.dataset.theme = 'dark'
+        }
+      } catch {}
+    </script>
     <title>Rangkai</title>
   </head>
   <body>

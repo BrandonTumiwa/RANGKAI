@@ -1,58 +1,99 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { PersonalAssistant } from './PersonalAssistant'
 import { PersonalCalendar } from './PersonalCalendar'
 import { PersonalTasks } from './PersonalTasks'
-import { secondaryButton } from './personalStyles'
+import { Today } from './Today'
+import { TeamNotifications } from './TeamNotifications'
+import { priorities, secondaryButton } from './personalStyles'
+import type { Priority } from './personalStyles'
+import { preferredZone, rememberZone } from './personalTime'
+import { Settings, ZoneSelect } from './Settings'
+import type { ThemePreference } from './preferences'
 
 type WorkspaceProps = {
   token: string
   displayName: string
   email: string | undefined
+  passwordAccountId?: string
+  theme: ThemePreference
+  onThemeChange: (theme: ThemePreference) => void
+  onProfileSaved: (displayName: string) => void
   onSignOut: () => void
   signingOut: boolean
   signOutError: string
 }
 
 const views = [
+  { id: 'hari-ini', label: 'Hari Ini' },
   { id: 'tugas-personal', label: 'Tugas Personal' },
   { id: 'kalender', label: 'Kalender' },
   { id: 'asisten', label: 'Asisten AI' },
+  { id: 'tim', label: 'Tim' },
+  { id: 'pengaturan', label: 'Pengaturan' },
 ] as const
+const TeamWorkspace = lazy(() => import('./TeamWorkspace'))
 
 function activeView() {
   const [path, query] = window.location.hash.slice(1).split('?')
   const params = new URLSearchParams(query)
+  const teamId = params.get('tim')
+  const linkedTask = params.get('tugas')
+  const sourceId = params.get('usulan')
+  const title = (params.get('judul') ?? '').trim()
+  const duration = Number(params.get('menit'))
+  const priority = params.get('prioritas') ?? ''
+  const newTask = params.get('baru') === '1'
   return {
-    view: views.find(item => path === item.id)?.id ?? 'tugas-personal',
+    view: views.find(item => path === item.id)?.id ?? 'hari-ini',
     calendarDate: params.get('date'),
-    newTask: params.get('baru') === '1',
+    newTask,
+    prefill: newTask && title.length > 0 && title.length <= 200 && Number.isInteger(duration) &&
+      duration > 0 && duration <= 2147483647
+      ? { title, duration, priority: Object.hasOwn(priorities, priority) ? priority as Priority : 'medium' as const }
+      : undefined,
+    taskId: params.get('task'),
+    searchTask: params.get('aksi') === 'cari',
+    teamTaskLink: path === 'tim' && teamId && linkedTask && sourceId ? { teamId, taskId: linkedTask, sourceId } : undefined,
   }
 }
 
 export function PersonalWorkspace({
-  token, displayName, email, onSignOut, signingOut, signOutError,
+  token, displayName, email, passwordAccountId, theme, onThemeChange, onProfileSaved, onSignOut, signingOut, signOutError,
 }: WorkspaceProps) {
-  const [{ view, calendarDate, newTask }, setView] = useState(activeView)
+  const [zone, setZone] = useState(preferredZone)
+  const [{ view, calendarDate, newTask, prefill, taskId, searchTask, teamTaskLink }, setView] = useState(activeView)
+  const [teamVisited, setTeamVisited] = useState(() => view === 'tim')
 
   useEffect(() => {
-    const updateView = () => setView(activeView())
+    const updateView = () => {
+      const next = activeView()
+      setView(next)
+      if (next.view === 'tim') setTeamVisited(true)
+    }
     window.addEventListener('hashchange', updateView)
     return () => window.removeEventListener('hashchange', updateView)
   }, [])
 
+  function changeZone(value: string) {
+    setZone(value)
+    rememberZone(value)
+  }
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="rangkai-workspace min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-7">
-          <div className="flex items-center gap-3">
+          <a href="#hari-ini" className="flex items-center gap-3 rounded-lg">
             <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-indigo-600 text-sm font-bold text-white">R</span>
             <span className="text-lg font-semibold tracking-tight">Rangkai</span>
-          </div>
-          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+          </a>
+          <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">
+            <ZoneSelect compact zone={zone} onChange={changeZone} />
             <div className="min-w-0 max-w-44 sm:max-w-64">
               <p className="truncate text-sm font-semibold" title={displayName}>{displayName}</p>
               <p className="truncate text-xs text-slate-600" title={email}>{email}</p>
             </div>
+            <TeamNotifications token={token} zone={zone} onRepeatLink={() => setView(activeView())} />
             <button type="button" onClick={onSignOut} disabled={signingOut} className={secondaryButton}>
               {signingOut ? 'Sedang keluar…' : 'Keluar'}
             </button>
@@ -60,10 +101,10 @@ export function PersonalWorkspace({
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1440px] lg:grid lg:min-h-[calc(100vh-73px)] lg:grid-cols-[13rem_minmax(0,1fr)]">
+      <div className="mx-auto max-w-[1440px] lg:grid lg:min-h-[calc(100vh-73px)] lg:grid-cols-[12rem_minmax(0,1fr)]">
         <aside className="border-b border-slate-200 bg-white px-4 py-3 lg:border-r lg:border-b-0 lg:py-7">
-          <nav aria-label="Ruang Personal">
-            <p className="mb-3 hidden px-3 text-xs font-semibold tracking-wide text-slate-600 lg:block">RUANG PERSONAL</p>
+          <nav aria-label="Ruang kerja">
+            <p className="mb-3 hidden px-3 text-xs font-semibold tracking-wide text-slate-600 lg:block">RUANG KERJA</p>
             <ul className="flex flex-wrap gap-1 lg:flex-col">
               {views.map(item => (
                 <li key={item.id}>
@@ -84,9 +125,22 @@ export function PersonalWorkspace({
 
         <main className="min-w-0 px-4 py-7 sm:px-7 lg:px-8 lg:py-9">
           {signOutError && <p role="alert" className="mb-4 text-sm text-rose-700">{signOutError}</p>}
-          {view === 'kalender' && <PersonalCalendar key={calendarDate} token={token} initialDate={calendarDate} />}
-          {view === 'tugas-personal' && <PersonalTasks key={String(newTask)} token={token} createOnOpen={newTask} />}
-          {view === 'asisten' && <PersonalAssistant token={token} />}
+          {view === 'pengaturan' && <Settings zone={zone} onZoneChange={changeZone} theme={theme} onThemeChange={onThemeChange}
+            token={token} displayName={displayName} email={email} passwordAccountId={passwordAccountId} onProfileSaved={onProfileSaved} />}
+          {view === 'kalender' && <PersonalCalendar key={String(calendarDate) + zone} token={token} zone={zone} initialDate={calendarDate} />}
+          {view === 'tugas-personal' && <PersonalTasks key={JSON.stringify([newTask, prefill, taskId, searchTask, zone])}
+            token={token} zone={zone} createOnOpen={newTask} initialPrefill={prefill} initialTask={taskId} searchOnOpen={searchTask} />}
+          {teamVisited && <div hidden={view !== 'tim'}>
+            <Suspense fallback={<p role="status">Memuat ruang Tim…</p>}>
+              <TeamWorkspace token={token} zone={zone} active={view === 'tim'} taskLink={teamTaskLink} />
+            </Suspense>
+          </div>}
+          <div className={view === 'hari-ini' ? 'grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(21rem,25rem)] xl:gap-6' : undefined}>
+            {view === 'hari-ini' && <Today token={token} zone={zone} />}
+            <div className="min-w-0" hidden={view !== 'asisten' && view !== 'hari-ini'}>
+              <PersonalAssistant token={token} zone={zone} embedded={view === 'hari-ini'} />
+            </div>
+          </div>
         </main>
       </div>
     </div>

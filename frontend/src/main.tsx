@@ -3,20 +3,20 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PersonalWorkspace } from './PersonalWorkspace'
+import { useThemePreference } from './preferences'
+import type { ThemePreference } from './preferences'
+import { inputClass, primaryButton } from './personalStyles'
 import { supabase } from './supabase'
 import './index.css'
 
-const fieldClass =
-  'mt-2 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300'
-const buttonClass =
-  'w-full rounded-lg bg-teal-300 px-4 py-2.5 font-semibold text-slate-950 hover:bg-teal-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300 disabled:cursor-wait disabled:opacity-60'
+const buttonClass = `${primaryButton} w-full`
 
 type Profile = { display_name: string }
 
 function AccountCard({ children }: { children: ReactNode }) {
   return (
-    <main className="grid min-h-screen place-items-center bg-slate-950 px-5 py-10 text-slate-100">
-      <section className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-xl sm:p-9">
+    <main className="rangkai-workspace grid min-h-screen place-items-center bg-slate-50 px-5 py-10 text-slate-900">
+      <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl sm:p-9">
         <h1 className="text-4xl font-semibold tracking-tight">Rangkai</h1>
         {children}
       </section>
@@ -26,11 +26,15 @@ function AccountCard({ children }: { children: ReactNode }) {
 
 function AccountProfile({
   session,
+  theme,
+  onThemeChange,
   onSignOut,
   signingOut,
   signOutError,
 }: {
   session: Session
+  theme: ThemePreference
+  onThemeChange: (theme: ThemePreference) => void
   onSignOut: () => void
   signingOut: boolean
   signOutError: string
@@ -103,9 +107,15 @@ function AccountProfile({
   if (profile) {
     return (
       <PersonalWorkspace
+        key={session.user.id}
         token={token}
+        theme={theme}
+        onThemeChange={onThemeChange}
         displayName={profile.display_name}
+        onProfileSaved={displayName => setProfile({ display_name: displayName })}
         email={session.user.email}
+        passwordAccountId={session.user.app_metadata.provider === 'email' ||
+          session.user.identities?.some(identity => identity.provider === 'email') ? session.user.id : undefined}
         onSignOut={onSignOut}
         signingOut={signingOut}
         signOutError={signOutError}
@@ -118,14 +128,14 @@ function AccountProfile({
       <div className="mt-7 space-y-5">
         <div>
           <h2 className="text-lg font-semibold">Akun aktif</h2>
-          <p className="mt-1 break-all text-sm text-slate-300">{session.user.email}</p>
+          <p className="mt-1 break-all text-sm text-slate-600">{session.user.email}</p>
         </div>
         {loadFailed && profile === undefined ? (
           <div className="space-y-2">
-            <p role="alert" className="text-sm text-rose-300">Gagal memuat profil.</p>
+            <p role="alert" className="text-sm text-rose-700">Gagal memuat profil.</p>
             <button
               type="button"
-              className="text-sm font-semibold text-teal-300 underline"
+              className="text-sm font-semibold text-indigo-800 underline"
               onClick={() => {
                 setLoadFailed(false)
                 setAttempt(current => current + 1)
@@ -135,29 +145,30 @@ function AccountProfile({
             </button>
           </div>
         ) : profile === undefined ? (
-          <p role="status" className="text-sm text-slate-300">Memuat profil…</p>
+          <p role="status" className="text-sm text-slate-600">Memuat profil…</p>
         ) : (
           <form className="space-y-3" onSubmit={saveProfile} aria-busy={saving}>
             <label className="block text-sm font-medium">
               Nama tampilan
-              <input name="display_name" autoComplete="nickname" required className={fieldClass} />
+              <input name="display_name" autoComplete="nickname" required className={inputClass} />
             </label>
             <button type="submit" className={buttonClass} disabled={saving}>
               {saving ? 'Menyimpan…' : 'Simpan'}
             </button>
-            {saveError && <p role="alert" className="text-sm text-rose-300">{saveError}</p>}
+            {saveError && <p role="alert" className="text-sm text-rose-700">{saveError}</p>}
           </form>
         )}
         <button type="button" className={buttonClass} onClick={onSignOut} disabled={signingOut}>
           {signingOut ? 'Sedang keluar…' : 'Keluar'}
         </button>
       </div>
-      {signOutError && <p role="alert" className="mt-4 text-sm text-rose-300">{signOutError}</p>}
+      {signOutError && <p role="alert" className="mt-4 text-sm text-rose-700">{signOutError}</p>}
     </AccountCard>
   )
 }
 
 function App() {
+  const [theme, changeTheme] = useThemePreference()
   const [session, setSession] = useState<Session | null>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -216,6 +227,8 @@ function App() {
       <AccountProfile
         key={session.user.id}
         session={session}
+        theme={theme}
+        onThemeChange={changeTheme}
         onSignOut={signOut}
         signingOut={pending}
         signOutError={error}
@@ -226,28 +239,28 @@ function App() {
   return (
     <AccountCard>
       {!supabase ? (
-        <p role="alert" className="mt-4 text-sm text-amber-200">
+        <p role="alert" className="mt-4 text-sm text-amber-900">
           Lengkapi URL dan publishable key Supabase di frontend/.env.local.
         </p>
       ) : session === undefined ? (
-        <p role="status" className="mt-4 text-sm text-slate-300">Memeriksa sesi…</p>
+        <p role="status" className="mt-4 text-sm text-slate-600">Memeriksa sesi…</p>
       ) : (
         <form className="mt-7 space-y-5" onSubmit={signIn} aria-busy={pending}>
           <h2 className="text-lg font-semibold">Masuk</h2>
           <label className="block text-sm font-medium">
             Email
-            <input name="email" type="email" autoComplete="username" required className={fieldClass} />
+            <input name="email" type="email" autoComplete="username" required className={inputClass} />
           </label>
           <label className="block text-sm font-medium">
             Kata sandi
-            <input name="password" type="password" autoComplete="current-password" required className={fieldClass} />
+            <input name="password" type="password" autoComplete="current-password" required className={inputClass} />
           </label>
           <button type="submit" className={buttonClass} disabled={pending}>
             {pending ? 'Sedang masuk…' : 'Masuk'}
           </button>
         </form>
       )}
-      {error && <p role="alert" className="mt-4 text-sm text-rose-300">{error}</p>}
+      {error && <p role="alert" className="mt-4 text-sm text-rose-700">{error}</p>}
     </AccountCard>
   )
 }
