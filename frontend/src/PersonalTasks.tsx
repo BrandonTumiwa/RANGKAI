@@ -3,7 +3,8 @@ import type { FormEvent } from 'react'
 import { inputClass, primaryButton, priorities, secondaryButton } from './personalStyles'
 import { TaskTimeSearch } from './TaskTimeSearch'
 import { calendarLink, formatDuration, formatInstant, formInstant, zoneLabel } from './personalTime'
-import type { ChangedSchedule } from './ScheduleResult'
+import { ScheduleResult, SessionTime } from './ScheduleResult'
+import type { ChangedSchedule, Slot } from './ScheduleResult'
 import type { Priority } from './personalStyles'
 
 export type Task = {
@@ -18,7 +19,9 @@ export type Task = {
   completed?: boolean
 }
 
-export type TaskPrefill = { title: string; duration: number; priority: Priority }
+export type TaskPrefill = { title: string; duration: number; priority: Priority; slot?: Slot }
+
+type TaskPanel = { taskId: string; kind: 'search' | 'schedule' } | { taskId: string; kind: 'proposal'; slot: Slot }
 
 const tasksUrl = '/api/personal-tasks'
 const maxDuration = 2_147_483_647
@@ -34,7 +37,7 @@ export function isTaskOverdue(task: Task, now: number) {
 }
 
 export function OverdueTaskBadge() {
-  return <span className="inline-block rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-900">Lewat tenggat</span>
+  return <span className="inline-block rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-900">Lewat deadline</span>
 }
 
 function TaskForm({
@@ -80,7 +83,7 @@ function TaskForm({
       return
     }
     if (hasDeadline && dueAt === null) {
-      setError('Isi tanggal dan jam tenggat (HH:mm) yang valid di zona aktif, atau kosongkan keduanya.')
+      setError('Isi tanggal dan jam deadline (HH:mm) yang valid di zona aktif, atau kosongkan keduanya.')
       return
     }
 
@@ -111,6 +114,7 @@ function TaskForm({
   return (
     <section id="form-tambah-tugas" aria-labelledby="form-heading" className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 xl:order-2">
       <h2 id="form-heading" className="text-base font-semibold">Tambah tugas</h2>
+      {prefill?.slot && <p className="mt-2 text-sm text-slate-600">Usulan dari Asisten · <SessionTime slot={prefill.slot} zone={zone} /></p>}
       <form className="mt-5 space-y-4" onSubmit={save} aria-busy={saving}>
         <label className="block text-sm font-medium">
           Judul
@@ -142,8 +146,8 @@ function TaskForm({
             </label>
           </div>
         </fieldset>
-        <Suspense fallback={<p role="status" className="text-sm text-slate-600">Memuat pemilih tenggat…</p>}>
-          <DateTimeField name="due_at" label={`Tenggat (opsional, ${zoneLabel(zone)})`} zone={zone} />
+        <Suspense fallback={<p role="status" className="text-sm text-slate-600">Memuat pemilih deadline…</p>}>
+          <DateTimeField name="due_at" label={`Deadline (opsional, ${zoneLabel(zone)})`} zone={zone} />
         </Suspense>
         <label className="block text-sm font-medium">
           Prioritas
@@ -172,13 +176,15 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
   const [reload, setReload] = useState(0)
   const [formOpen, setFormOpen] = useState(createOnOpen)
   const [prefill, setPrefill] = useState(initialPrefill)
-  const [panel, setPanel] = useState<{ taskId: string; kind: 'search' | 'schedule' } | undefined>(() =>
+  const [panel, setPanel] = useState<TaskPanel | undefined>(() =>
     initialTask && searchOnOpen ? { taskId: initialTask, kind: 'search' } : undefined)
   const [savingStatus, setSavingStatus] = useState<string>()
+  const [savingProposal, setSavingProposal] = useState(false)
   const [statusError, setStatusError] = useState<{ taskId: string; message: string }>()
   const addButton = useRef<HTMLButtonElement>(null)
   const loadRequest = useRef<AbortController>(null)
   const initialRow = useRef<HTMLLIElement>(null)
+  const proposalPanel = useRef<HTMLElement>(null)
   const linkedTaskFound = Boolean(initialTask && tasks?.some(task => task.id === initialTask))
 
   useEffect(() => {
@@ -186,6 +192,10 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
     initialRow.current?.scrollIntoView({ block: 'nearest' })
     if (!initialRow.current?.contains(document.activeElement)) initialRow.current?.focus({ preventScroll: true })
   }, [linkedTaskFound])
+
+  useEffect(() => {
+    if (panel?.kind === 'proposal') proposalPanel.current?.focus()
+  }, [panel])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -231,10 +241,19 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
     setLoadFailed(false)
     setReload(current => current + 1)
     closeForm()
+    if (prefill?.slot) {
+      window.history.replaceState(window.history.state, '', '#tugas-personal')
+      setPanel({ taskId: task.id, kind: 'proposal', slot: prefill.slot })
+    }
   }
 
   function togglePanel(taskId: string, kind: 'search' | 'schedule') {
     setPanel(current => current?.taskId === taskId && current.kind === kind ? undefined : { taskId, kind })
+  }
+
+  function leaveProposal(taskId: string, search = false) {
+    setPanel(search ? { taskId, kind: 'search' } : undefined)
+    requestAnimationFrame(() => document.getElementById(`cari-waktu-action-${taskId}`)?.focus())
   }
 
   function updateSchedule(taskId: string, result: Pick<ChangedSchedule, 'scheduled_sessions' | 'first_scheduled_at'>) {
@@ -325,7 +344,7 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
             <div aria-hidden="true" className={`hidden bg-slate-50 py-2.5 text-xs font-semibold text-slate-600 md:grid ${taskColumns}`}>
               <span>Judul &amp; status</span>
               <span>Durasi</span>
-              <span>Tenggat</span>
+              <span>Deadline</span>
               <span>Prioritas</span>
               <span>Aksi</span>
             </div>
@@ -369,9 +388,9 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
                     <div className="col-start-1 row-start-3 min-w-0 wrap-anywhere text-slate-600 md:col-start-auto md:row-start-auto">
                       {task.due_at ? (
                         <time dateTime={task.due_at}>
-                          <span className="sr-only">Tenggat </span>{formatInstant(Date.parse(task.due_at), zone)} {zoneLabel(zone)}
+                          <span className="sr-only">Deadline </span>{formatInstant(Date.parse(task.due_at), zone)} {zoneLabel(zone)}
                         </time>
-                      ) : 'Tanpa tenggat'}
+                      ) : 'Tanpa deadline'}
                       {overdue && <div className="mt-1"><OverdueTaskBadge /></div>}
                     </div>
                     <span className="col-start-2 row-span-2 row-start-2 justify-self-end md:col-start-auto md:row-span-1 md:row-start-auto md:justify-self-start">
@@ -380,13 +399,14 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
                       </span>
                     </span>
                     <div className="col-span-2 flex flex-wrap items-center gap-2 pt-1 md:col-span-1 md:flex-col md:items-start md:pt-0">
-                      {canSearch && !scheduled && <button type="button" aria-label={`Cari waktu untuk ${task.title}`}
+                      {canSearch && !scheduled && <button type="button" id={`cari-waktu-action-${task.id}`}
+                        disabled={savingProposal} aria-label={`Cari waktu untuk ${task.title}`}
                         aria-expanded={open === 'search'} aria-controls={open === 'search' ? `cari-waktu-${task.id}` : undefined}
                         onClick={() => togglePanel(task.id, 'search')}
                         className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-left text-xs font-semibold text-indigo-800 hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-600">
                         {savedCount ? `Cari waktu (${task.session_count - savedCount} sesi)` : 'Cari waktu'}
                       </button>}
-                      {savedCount > 0 && <button type="button" aria-expanded={open === 'schedule'}
+                      {savedCount > 0 && <button type="button" disabled={savingProposal} aria-expanded={open === 'schedule'}
                         aria-controls={open === 'schedule' ? `kelola-${task.id}` : undefined}
                         onClick={() => togglePanel(task.id, 'schedule')}
                         className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-indigo-600">
@@ -394,14 +414,44 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
                       </button>}
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         {task.first_scheduled_at && <a href={calendarLink(task.first_scheduled_at, zone)} className="rounded-sm py-0.5 text-xs font-semibold text-indigo-800 underline underline-offset-2">Lihat di Kalender</a>}
-                        <button type="button" disabled={Boolean(savingStatus)} onClick={() => void changeCompletion(task)} className="rounded-sm py-0.5 text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-indigo-800 disabled:opacity-60">
+                        <button type="button" disabled={Boolean(savingStatus) || savingProposal} onClick={() => void changeCompletion(task)} className="rounded-sm py-0.5 text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-indigo-800 disabled:opacity-60">
                           {savingStatus === task.id ? 'Menyimpan…' : task.completed ? 'Aktifkan kembali' : 'Tandai selesai'}
                         </button>
                       </div>
                     </div>
                   </div>
-                  {overdue && <p className="px-5 pb-4 text-sm text-slate-700 sm:px-6">Pencarian waktu baru memerlukan tenggat yang masih memungkinkan sesi selesai.</p>}
+                  {overdue && <p className="px-5 pb-4 text-sm text-slate-700 sm:px-6">Pencarian waktu baru memerlukan deadline yang masih memungkinkan sesi selesai.</p>}
                   {statusError?.taskId === task.id && <p role="alert" className="px-5 pb-4 text-sm text-rose-800 sm:px-6">{statusError.message}</p>}
+                  {open === 'proposal' && panel?.kind === 'proposal' && (
+                    <section ref={proposalPanel} tabIndex={-1} aria-label="Lanjutkan usulan Asisten"
+                      className="mx-5 mb-4 rounded-xl border border-violet-200 bg-violet-50/60 p-3 sm:mx-6">
+                      <p className="text-sm font-semibold">Usulan dari Asisten</p>
+                      {task.session_count !== 1 ||
+                        Date.parse(panel.slot.ends_at) - Date.parse(panel.slot.starts_at) !== task.duration_minutes * 60_000 ? (
+                        <>
+                          <p className="mt-1 text-sm text-slate-700"><SessionTime slot={panel.slot} zone={zone} /></p>
+                          <p role="alert" className="mt-1 text-sm text-rose-700">{task.session_count !== 1
+                            ? 'Usulan ini hanya memuat satu sesi. Cari waktu untuk semua sesi tugas.'
+                            : 'Durasi tugas berubah dan tidak lagi cocok dengan slot usulan.'}</p>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {canSearch && <button type="button" className={primaryButton}
+                              onClick={() => leaveProposal(task.id, true)}>Cari waktu</button>}
+                            <button type="button" className={secondaryButton}
+                              onClick={() => leaveProposal(task.id)}>Batal konfirmasi</button>
+                          </div>
+                        </>
+                      ) : (
+                        <ScheduleResult
+                          suggestion={{ task, slots: [panel.slot], requested_sessions: 1, missing_sessions: 0, time_zone: zone, message: null }}
+                          token={token} zone={zone} saveLabel="Konfirmasi simpan" retryLabel="Cari waktu"
+                          onRetry={() => leaveProposal(task.id, true)}
+                          onCancel={() => leaveProposal(task.id)} onSavingChange={setSavingProposal}
+                          onSaved={result => updateSchedule(task.id, {
+                            scheduled_sessions: result.session_count, first_scheduled_at: result.starts_at,
+                          })} />
+                      )}
+                    </section>
+                  )}
                   {open === 'search' && (
                     <TaskTimeSearch id={`cari-waktu-${task.id}`} url={`${tasksUrl}/${task.id}/slot-suggestion`} token={token} zone={zone}
                       duration={task.duration_minutes} dueAt={task.due_at}

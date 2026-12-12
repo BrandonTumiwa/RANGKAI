@@ -75,7 +75,7 @@ function activityRules(item: DraftActivity, zone: string) {
   return [
     preferred && (preferred === '18:00' ? 'Utamakan malam' : `Utamakan mulai ${preferred}`),
     from && until ? `Khusus ${from}–${until}` : from ? `Mulai paling awal ${from}` : until && `Selesai paling lambat ${until}`,
-    item.deadline && `Tenggat ${deadlineLabel(item.deadline, zone)}`,
+    item.deadline && `Deadline ${deadlineLabel(item.deadline, zone)}`,
     item.after && `Setelah ${item.after}`,
     item.before && `Sebelum ${item.before}`,
   ].filter(Boolean).join(' · ')

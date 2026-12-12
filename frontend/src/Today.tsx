@@ -174,7 +174,7 @@ export function Today({ token, zone }: { token: string; zone: string }) {
               {tasks.data && overdueCount > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-900">
                   <span aria-hidden="true">!</span>
-                  {overdueCount} lewat tenggat
+                  {overdueCount} lewat deadline
                 </span>
               )}
             </dd>
@@ -287,7 +287,7 @@ export function Today({ token, zone }: { token: string; zone: string }) {
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-xs text-slate-600">Diurutkan dari lewat tenggat, prioritas tertinggi, lalu tenggat terdekat.</p>
+            <p className="mt-0.5 text-xs text-slate-600">Diurutkan dari lewat deadline, prioritas tertinggi, lalu deadline terdekat.</p>
           </div>
           <a href="#tugas-personal" className="text-sm font-semibold text-indigo-800 underline underline-offset-4">Lihat semua tugas</a>
         </div>
@@ -330,8 +330,8 @@ export function Today({ token, zone }: { token: string; zone: string }) {
                         <span>{task.session_count > 1 ? `${task.session_count} sesi × ` : ''}{formatDuration(task.duration_minutes)}</span>
                         {task.session_count > 1 && <span className="font-medium text-slate-800"> · {saved} dari {task.session_count} sesi terjadwal</span>}
                         {task.due_at
-                          ? <>{' · Tenggat '}<time dateTime={task.due_at}>{formatInstant(Date.parse(task.due_at), zone)} {zoneLabel(zone)}</time></>
-                          : ' · Tanpa tenggat'}
+                          ? <>{' · Deadline '}<time dateTime={task.due_at}>{formatInstant(Date.parse(task.due_at), zone)} {zoneLabel(zone)}</time></>
+                          : ' · Tanpa deadline'}
                       </p>
                     </div>
                     <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${priorities[task.priority].badge}`}>

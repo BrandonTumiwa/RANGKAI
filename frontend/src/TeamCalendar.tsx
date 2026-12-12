@@ -60,11 +60,7 @@ export function TeamCalendar({ tasks, nameOf, zone, week, onWeekChange, onOpenTa
             </li>
             <li className="inline-flex items-center gap-1.5">
               <span aria-hidden="true" className="size-2.5 rounded-xs border border-indigo-200 border-l-2 border-l-indigo-600 bg-indigo-50" />
-              Sesi aktif
-            </li>
-            <li className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className="size-2.5 rounded-xs border border-amber-200 border-l-2 border-l-violet-600 bg-amber-50" />
-              Terdampak / menunggu pengganti
+              Sesi disetujui
             </li>
           </ul>
         </div>
@@ -117,10 +113,12 @@ export function TeamCalendar({ tasks, nameOf, zone, week, onWeekChange, onOpenTa
                     ? 'border-amber-200 bg-amber-50/40'
                     : 'border-indigo-200 bg-indigo-50/60'}`}>
                   <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${stripeColor}`} />
-                  <time dateTime={new Date(start).toISOString()} className="block text-xs font-medium tabular-nums text-indigo-800 wrap-anywhere">{time}</time>
+                  <p className="text-xs font-semibold text-slate-600">Sesi disetujui</p>
+                  <time dateTime={new Date(start).toISOString()} className="mt-0.5 block text-xs font-medium tabular-nums text-indigo-800 wrap-anywhere">{time}</time>
                   <p className="mt-1 leading-snug font-semibold wrap-anywhere">{task.title}</p>
                   <p className="mt-0.5 text-xs text-slate-700 wrap-anywhere">{nameOf(task.assignee_id)}</p>
                   {affected && <div className="mt-2 space-y-1.5 border-t border-amber-200 pt-2">
+                    <p className="text-xs font-semibold text-slate-700">Jadwal lama</p>
                     <span className={`inline-block max-w-full rounded-md px-2 py-0.5 text-[11px] leading-snug font-semibold whitespace-normal ${replacementPending
                       ? 'bg-violet-100 text-violet-900'
                       : 'bg-amber-100 text-amber-900'}`}>

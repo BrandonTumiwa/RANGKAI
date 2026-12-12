@@ -342,7 +342,7 @@ def request_supabase(
             "team_task_has_schedule": "Tugas sudah memiliki jadwal atau riwayat jadwal sehingga tidak dapat dihapus.",
             "team_task_has_proposals": "Tugas sudah memiliki usulan atau riwayat usulan sehingga tidak dapat dihapus.",
             "team_task_has_progress": "Tugas sudah memiliki riwayat progres atau checklist sehingga tidak dapat dihapus.",
-            "team_deadline": "Sesi harus selesai paling lambat pada tenggat.",
+            "team_deadline": "Sesi harus selesai paling lambat pada deadline.",
             "same_team_slot": "Waktu ini sudah menjadi jadwal tugas.",
             "pending_team_proposal": "Tugas ini sudah punya usulan yang menunggu persetujuan.",
             "team_already_decided": "Usulan ini sudah diputuskan.",
@@ -355,15 +355,15 @@ def request_supabase(
             "team_reported_unavailable": "Waktu ini bertumpang tindih dengan rentang berhalangan.",
             "team_task_done": "Tugas ini sudah Selesai.",
             "team_task_cancelled": "Tugas ini sudah dibatalkan.",
-            "team_task_has_deadline_requests": "Tugas memiliki riwayat permintaan perpanjangan tenggat.",
-            "team_deadline_task_ineligible": "Perpanjangan hanya tersedia untuk tugas bertenggat yang masih aktif.",
-            "team_extension_not_later": "Tenggat usulan harus lebih lambat daripada tenggat saat ini.",
+            "team_task_has_deadline_requests": "Tugas memiliki riwayat permintaan perpanjangan deadline.",
+            "team_deadline_task_ineligible": "Perpanjangan hanya tersedia untuk tugas dengan deadline yang masih aktif.",
+            "team_extension_not_later": "Deadline usulan harus lebih lambat daripada deadline saat ini.",
             "team_extension_invalid_reason": "Isi alasan perpanjangan, maksimal 300 karakter.",
             "team_extension_pending": "Tugas ini sudah punya permintaan perpanjangan yang menunggu persetujuan.",
             "team_notification_not_found": "Notifikasi tidak ditemukan.",
             "team_submission_request_mismatch": "Percobaan ini sudah dipakai untuk usulan berbeda. Ubah isian atau buka ulang formulir.",
             "team_extension_already_decided": "Permintaan perpanjangan ini sudah diputuskan.",
-            "team_task_needs_no_slot": "Tugas ini hanya memiliki tenggat dan tidak memerlukan slot Kalender Tim.",
+            "team_task_needs_no_slot": "Tugas ini hanya memiliki deadline dan tidak memerlukan slot Kalender Tim.",
         }
         fallback = {"PT403": "Akses Tim ditolak.", "PT404": "Data Tim tidak ditemukan.",
                     "PT409": "Usulan tidak dapat diproses. Muat ulang tim.", "PT422": "Periksa data tugas atau waktu yang dipilih."}
@@ -402,7 +402,7 @@ def request_supabase(
                 "code": "schedule_invalid",
                 "message": ("Pilih tanggal yang berbeda dari sesi lain dan selesaikan sesi paling lambat tengah malam."
                             if upstream_message == "session_date_conflict"
-                            else "Usulan tidak lagi sesuai dengan jumlah sesi, durasi, atau tenggat tugas."),
+                            else "Usulan tidak lagi sesuai dengan jumlah sesi, durasi, atau deadline tugas."),
             })
     if table == "calendar_slots" and method == "POST" and upstream.status_code in (400, 409):
         if error_code == "23P01":
@@ -620,7 +620,7 @@ def search_schedule(
     if task is not None and task.completed:
         message = "Tugas ini sudah selesai. Aktifkan kembali sebelum mencari waktu."
     elif deadline is not None and deadline <= now:
-        message = "Tenggat tugas sudah lewat. Pencarian waktu baru memerlukan tenggat yang masih memungkinkan seluruh sesi selesai."
+        message = "Deadline tugas sudah lewat. Pencarian waktu baru memerlukan deadline yang masih memungkinkan seluruh sesi selesai."
     elif not start_in_range:
         message = "Rentang yang dipilih sudah berlalu atau tidak memiliki waktu mulai yang tersisa. Pilih rentang baru."
     else:
@@ -638,12 +638,12 @@ def search_schedule(
     if message is None and missing:
         if limit - effective_start < duration:
             message = f"Masih ada waktu ke depan, tetapi sesi {duration_minutes} menit tidak muat sebelum batas akhir"
-            message += " atau tenggat." if deadline is not None else " pencarian."
+            message += " atau deadline." if deadline is not None else " pencarian."
         elif session_count > 1:
             message = f"Ditemukan {len(slots)} dari {session_count} sesi. Masih kurang {missing} sesi."
         else:
             message = f"Tidak ada slot kosong {duration_minutes} menit yang muat dalam rentang tersisa"
-            message += " sebelum atau tepat pada tenggat." if deadline is not None else "."
+            message += " sebelum atau tepat pada deadline." if deadline is not None else "."
     return SlotSuggestion(
         task=SuggestionTask(id=task.id, title=task.title) if task is not None else None,
         slot=slots[0] if session_count == 1 and slots else None,
@@ -1017,7 +1017,7 @@ def ask_task_choice(draft: DayDraft, choice: TaskChoice, tasks: list[PersonalTas
     lines = []
     for number, task_id in enumerate(choice.options, start=1):
         task = by_id[task_id]
-        due = f" · tenggat {task.due_at.astimezone(zone):%d/%m %H:%M} {zone_label(draft.time_zone)}" if task.due_at else ""
+        due = f" · deadline {task.due_at.astimezone(zone):%d/%m %H:%M} {zone_label(draft.time_zone)}" if task.due_at else ""
         lines.append(f"{number}. {task.title} · {task.duration_minutes} menit{due}")
     return AssistantReply(
         message=f"Tugas tersimpan mana yang dimaksud dengan {choice.activity_title}? Balas dengan nomor atau judul lengkap.\n"
@@ -1085,7 +1085,7 @@ def build_assistant_day_plan(
             try:
                 deadline = activity_deadline(draft.date, activity.deadline, zone) if activity.deadline else None
             except (ValueError, OverflowError):
-                return AssistantReply(message=f"Kapan tenggat {activity.title}?", draft=draft)
+                return AssistantReply(message=f"Kapan deadline {activity.title}?", draft=draft)
             moved.append(DeferredActivity(
                 title=activity.title,
                 priority=activity.priority,
@@ -1110,7 +1110,7 @@ def build_assistant_day_plan(
         try:
             deadline = activity_deadline(draft.date, activity.deadline, zone) if activity.deadline else None
         except (ValueError, OverflowError):
-            return AssistantReply(message=f"Kapan tenggat {activity.title}?", draft=draft)
+            return AssistantReply(message=f"Kapan deadline {activity.title}?", draft=draft)
         moved.append(DeferredActivity(title=activity.title, duration_unknown=True,
                                      reason="Sebutkan perkiraan durasinya untuk melengkapi rencana.",
                                      deadline=deadline, priority=activity.priority))
@@ -1165,9 +1165,9 @@ def build_assistant_day_plan(
     overdue = [item.title for item in plan.deferred if item.overdue]
     steps = []
     if no_slot:
-        steps.append(f"Perluas jam tersedia untuk {', '.join(no_slot)} atau pindahkan ke hari lain jika tenggatnya mengizinkan.")
+        steps.append(f"Perluas jam tersedia untuk {', '.join(no_slot)} atau pindahkan ke hari lain jika deadlinenya mengizinkan.")
     if overdue:
-        steps.append(f"Tinjau tenggat {', '.join(overdue)} di Tugas Personal sebelum mencari waktu baru.")
+        steps.append(f"Tinjau deadline {', '.join(overdue)} di Tugas Personal sebelum mencari waktu baru.")
     if missing_titles and not draft.pending_estimates:
         steps.append(f"Lengkapi perkiraan durasi {', '.join(missing_titles)} lewat chat.")
     plan.next_step = " ".join(steps) or None
@@ -1449,9 +1449,9 @@ def continue_assistant_day(
         try:
             zone = ZoneInfo(draft.time_zone)
             if activity.deadline and activity_deadline(draft.date, activity.deadline, zone).astimezone(zone).date() < target:
-                return AssistantReply(message=f"{title} punya tenggat sebelum tanggal tujuan. Tanggal mana yang masih memenuhi tenggat?", draft=draft)
+                return AssistantReply(message=f"{title} punya deadline sebelum tanggal tujuan. Tanggal mana yang masih memenuhi deadline?", draft=draft)
         except (OverflowError, ValueError):
-            return AssistantReply(message=f"Perjelas tenggat {title} sebelum memilih tanggal tujuan.", draft=draft)
+            return AssistantReply(message=f"Perjelas deadline {title} sebelum memilih tanggal tujuan.", draft=draft)
         revised = draft.model_copy(update={
             "postponed": [
                 *[item for item in draft.postponed if normalized_title(item.title) != normalized_title(title)],

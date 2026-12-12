@@ -239,7 +239,7 @@ def team_router(session_token, request_supabase):
     def request_deadline(team_id: UUID, task_id: UUID, data: RequestDeadline, token: Token) -> TeamDetail:
         team = detail(team_id, token)
         if not any(task.id == task_id and task.assignee_id == team.user_id for task in team.tasks):
-            raise HTTPException(403, "Hanya penanggung jawab yang dapat meminta perpanjangan tenggat.")
+            raise HTTPException(403, "Hanya penanggung jawab yang dapat meminta perpanjangan deadline.")
         if data.request_id is None:
             rpc("request_deadline", token, p_team=team_id, p_task=task_id, p_due=data.proposed_due_at, p_reason=data.reason)
         else:
@@ -260,7 +260,7 @@ def team_router(session_token, request_supabase):
         if task is None:
             raise HTTPException(403, "Hanya anggota yang ditugaskan dapat mengusulkan waktu.")
         if task.duration_minutes is None:
-            raise HTTPException(422, "Tugas ini hanya memiliki tenggat dan tidak memerlukan slot Kalender Tim.")
+            raise HTTPException(422, "Tugas ini hanya memiliki deadline dan tidak memerlukan slot Kalender Tim.")
         if data.request_id is not None:
             return rpc("submit_once", token, p_team=team_id, p_task=task_id, p_request=data.request_id, p_kind="schedule",
                        p_at=data.starts_at, p_version=data.version, p_reason=None)

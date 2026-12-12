@@ -137,7 +137,7 @@ function CalendarDay({ date, zone, today, agendas }: { date: string; zone: strin
               : isPersonal
               ? 'bg-indigo-600'
               : 'bg-slate-300'
-            const kindLabel = isTeam ? 'Sesi Tim' : isPersonal ? 'Tugas Personal' : 'Agenda tetap'
+            const kindLabel = isTeam ? 'Sesi Tim' : isPersonal ? 'Sesi tugas Personal' : 'Agenda tetap'
             return (
               <li key={agenda.id} className={`relative min-w-0 overflow-hidden rounded-lg border py-2.5 pr-2.5 pl-3.5 ${cardStyle}`}>
                 <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${stripeStyle}`} />
@@ -254,6 +254,9 @@ export function PersonalCalendar({ token, zone, initialDate }: { token: string; 
               {weekFormat.formatRange(dateStamp(week), dateStamp(addDays(week, 6)))}
             </h2>
             <p className="mt-0.5 text-xs text-slate-600">Agenda dan tugas · {zoneLabel(zone)}</p>
+            <p className="mt-1 text-xs text-slate-700">
+              <strong className="font-semibold">Agenda tetap</strong> punya jam yang sudah ditentukan dan memblokir waktu itu saat mencari slot.
+            </p>
           </div>
           <div className="flex flex-wrap gap-2" aria-label="Navigasi pekan" role="group">
             <button type="button" aria-label="Pekan sebelumnya" onClick={() => goToWeek(addDays(week, -7))} className={secondaryButton}>‹</button>

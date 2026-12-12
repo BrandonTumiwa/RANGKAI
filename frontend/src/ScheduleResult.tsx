@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { primaryButton, secondaryButton } from './personalStyles'
 import { calendarLink, formatClock, formatInstant, localDate, zoneLabel } from './personalTime'
 
-type Slot = { starts_at: string; ends_at: string }
+export type Slot = { starts_at: string; ends_at: string }
 
 export type SavedSession = Slot & { id: string; personal_task_id: string }
 
@@ -51,7 +51,8 @@ export function SessionTime({ slot, zone, showZone = true }: { slot: Slot; zone:
 }
 
 export function ScheduleResult({
-  suggestion, token, zone, onRetry, onSavingChange, onSaved, move, editableRange = false, saveLabel = 'Simpan ke Kalender',
+  suggestion, token, zone, onRetry, onSavingChange, onSaved, onCancel, move, editableRange = false,
+  saveLabel = 'Simpan ke Kalender', retryLabel = 'Cari waktu lagi',
 }: {
   suggestion: Suggestion
   token: string
@@ -59,9 +60,11 @@ export function ScheduleResult({
   onRetry: () => void
   onSavingChange: (saving: boolean) => void
   onSaved?: (result: SavedSchedule) => void
+  onCancel?: () => void
   move?: SessionMove
   editableRange?: boolean
   saveLabel?: string
+  retryLabel?: string
 }) {
   const timeZone = zone
   const dateFormatter = new Intl.DateTimeFormat('id-ID', { timeZone, dateStyle: 'medium' })
@@ -191,7 +194,7 @@ export function ScheduleResult({
           <>
             <p role="alert" className="text-rose-700">{issue.message}</p>
             {issue.action === 'search' && (
-              <button type="button" onClick={onRetry} className={secondaryButton}>Cari waktu lagi</button>
+              <button type="button" onClick={onRetry} className={secondaryButton}>{retryLabel}</button>
             )}
             {issue.action === 'calendar' && <a href="#kalender" className={`${secondaryButton} inline-flex items-center`}>Lihat di Kalender</a>}
             {issue.action === 'refresh' && <button type="button" onClick={move?.onStale} className={secondaryButton}>Muat ulang sesi</button>}
@@ -204,6 +207,9 @@ export function ScheduleResult({
             </p>
             <a href={calendarLink(saved.starts_at, zone)} className={`${secondaryButton} inline-flex items-center`}>Lihat di Kalender</a>
           </>
+        )}
+        {onCancel && !saved && (
+          <button type="button" onClick={onCancel} disabled={saving} className={`${secondaryButton} ml-2`}>Batal konfirmasi</button>
         )}
       </div>
     </section>

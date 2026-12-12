@@ -85,7 +85,7 @@ class DailyPlanRequirements(TestCase):
         plan = plan_day(date(2026, 12, 12), "16:00", "18:00", [high, medium], [])
         self.assertEqual([item.title for item in plan.scheduled], ["Kirim formulir", "Latihan"])
         self.assertEqual(plan.recommendation.title, "Kirim formulir")
-        self.assertIn("tenggat", plan.recommendation.reason)
+        self.assertIn("deadline", plan.recommendation.reason)
         self.assertTrue(all(item.ends_at == item.deadline for item in plan.scheduled))
         self.assertEqual(plan.deferred, [])
 

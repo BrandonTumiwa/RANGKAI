@@ -161,7 +161,7 @@ def summarize_replacements(plan: ReplacementPlan, tasks) -> None:
         choice = request_intent(
             json.dumps(facts),
             "Isi focus dengan nomor tugas yang perlu ditangani dulu. Utamakan tugas tanpa rekomendasi, "
-            "lalu pilih tenggat terdekat. Jangan keluarkan teks bebas.",
+            "lalu pilih deadline terdekat. Jangan keluarkan teks bebas.",
             SummaryFocus,
         ).focus
         if (1 <= choice <= len(rows) and facts[choice - 1]["ada_rekomendasi"] == facts[0]["ada_rekomendasi"]
@@ -174,9 +174,9 @@ def summarize_replacements(plan: ReplacementPlan, tasks) -> None:
     task = by_id[option.task_id]
     due = task.due_at.astimezone(WIB).strftime("%d/%m %H:%M WIB")
     if option.recommended:
-        first = f"Bahas {task.title} lebih dulu karena tenggatnya {due} dan sudah ada slot rekomendasi."
+        first = f"Bahas {task.title} lebih dulu karena deadlinenya {due} dan sudah ada slot rekomendasi."
     elif option.unplaced_reason == "competes_for_slot":
-        first = (f"Tinjau {task.title} lebih dulu. Tenggatnya {due}. Ada slot untuk sesi ini jika dicari sendiri, "
+        first = (f"Tinjau {task.title} lebih dulu. Deadline-nya {due}. Ada slot untuk sesi ini jika dicari sendiri, "
                  "tetapi slot tersebut berbenturan dengan rencana bersama.")
     else:
         first = (f"Tinjau {task.title} lebih dulu. Sesi {task.duration_minutes} menit ini perlu selesai pada {due}, "
@@ -191,5 +191,5 @@ def summarize_replacements(plan: ReplacementPlan, tasks) -> None:
             start = other_slot.starts_at.astimezone(WIB).strftime("%d/%m %H:%M WIB")
             other = f"{other_task.title} punya pilihan mulai {start}. Jika dipilih, periksa lagi kecocokannya dengan tugas lain."
         else:
-            other = "Periksa rentang lain sebelum tenggat jika opsi yang ada belum cukup."
+            other = "Periksa rentang lain sebelum deadline jika opsi yang ada belum cukup."
     plan.summary = f"{first} {other}"

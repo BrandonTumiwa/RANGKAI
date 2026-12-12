@@ -190,7 +190,7 @@ class PersonalScheduleManagement(TestCase):
         self.deadline = "2026-12-11T23:00:00+07:00"
         result = self.find_today()
         self.assertEqual(result["slots"], [])
-        self.assertIn("Tenggat tugas sudah lewat", result["message"])
+        self.assertIn("Deadline tugas sudah lewat", result["message"])
         self.completed = True
         result = self.find_today()
         self.assertEqual(result["slots"], [])

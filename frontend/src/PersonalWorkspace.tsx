@@ -43,13 +43,21 @@ function activeView() {
   const duration = Number(params.get('menit'))
   const priority = params.get('prioritas') ?? ''
   const newTask = params.get('baru') === '1'
+  const startsAt = params.get('mulai') ?? ''
+  const endsAt = params.get('selesai') ?? ''
+  const start = Date.parse(startsAt)
+  const end = Date.parse(endsAt)
+  const hasOffset = (value: string) => /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+  const slot = hasOffset(startsAt) && hasOffset(endsAt) && start < end
+    ? { starts_at: startsAt, ends_at: endsAt }
+    : undefined
   return {
     view: views.find(item => path === item.id)?.id ?? 'hari-ini',
     calendarDate: params.get('date'),
     newTask,
     prefill: newTask && title.length > 0 && title.length <= 200 && Number.isInteger(duration) &&
       duration > 0 && duration <= 2147483647
-      ? { title, duration, priority: Object.hasOwn(priorities, priority) ? priority as Priority : 'medium' as const }
+      ? { title, duration, priority: Object.hasOwn(priorities, priority) ? priority as Priority : 'medium' as const, slot }
       : undefined,
     taskId: params.get('task'),
     searchTask: params.get('aksi') === 'cari',

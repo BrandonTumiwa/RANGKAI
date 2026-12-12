@@ -518,6 +518,38 @@ try{
   assert.equal(await call('b', 'submit_once', revisedAttempt), revisedRequest)
   assert.deepEqual((await actionsFor('b', revisedRequest)).map(item => item.status), ['approved'])
   console.log('PASS approval inbox: initial and replacement proposals, extension, results, replay, recipient gate, and transaction rollback')
+
+  const future = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
+  const makeTask = title => db.transaction(async tx => {
+    await actor(tx, 'f')
+    return (await tx.query("insert into personal_tasks(title,duration_minutes,priority) values ($1,60,'medium') returning id", [title])).rows[0].id
+  })
+  const savePersonal = (who, taskId, from, to) => db.transaction(async tx => {
+    await actor(tx, who)
+    return (await tx.query('select public.save_personal_task_schedule($1,$2::jsonb) as result', [
+      taskId, JSON.stringify([{ starts_at: from, ends_at: to }]),
+    ])).rows[0].result
+  })
+  const countPersonal = async id => (await db.query(
+    'select count(*)::int as count from calendar_slots where personal_task_id=$1', [id],
+  )).rows[0].count
+  const checked = await makeTask('Usulan Asisten')
+  const from = future + 'T08:00:00+07:00'
+  const to = future + 'T09:00:00+07:00'
+  assert.equal(await countPersonal(checked), 0)
+  await assert.rejects(() => savePersonal('a', checked, from, to), e => e.code === 'PT404')
+  await assert.rejects(() => savePersonal('f', checked, from, future + 'T08:30:00+07:00'), e => e.code === 'PT422')
+  await assert.rejects(() => savePersonal('f', checked, '2025-01-01T08:00:00Z', '2025-01-01T09:00:00Z'),
+    e => e.code === 'PT409' && e.message === 'slot_expired')
+  await agenda('f', from, to)
+  await assert.rejects(() => savePersonal('f', checked, from, to), e => e.code === '23P01')
+  assert.equal(await countPersonal(checked), 0)
+  const openFrom = future + 'T10:00:00+07:00'
+  const openTo = future + 'T11:00:00+07:00'
+  assert.equal((await savePersonal('f', checked, openFrom, openTo)).already_saved, false)
+  assert.equal((await savePersonal('f', checked, openFrom, openTo)).already_saved, true)
+  assert.equal(await countPersonal(checked), 1)
+  console.log('PASS Personal task creation alone, ownership, duration, expiry, fresh conflict, and idempotent confirmation')
 } finally {
   await db.close()
 }

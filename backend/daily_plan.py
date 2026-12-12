@@ -112,7 +112,7 @@ def activity_deadline(day: date, value: str, zone: ZoneInfo) -> datetime:
         return local_time(day, value, zone)
     timestamp = datetime.fromisoformat(value)
     if timestamp.utcoffset() is None:
-        raise ValueError("Tenggat harus menyertakan zona waktu.")
+        raise ValueError("Deadline harus menyertakan zona waktu.")
     return timestamp.astimezone(timezone.utc)
 
 def plan_day(
@@ -280,11 +280,11 @@ def plan_day(
         unavailable = prerequisites[index] - selected
         minutes = job.duration // timedelta(minutes=1)
         if job.overdue:
-            reason = "Tenggat tugas ini sudah lewat."
+            reason = "Deadline tugas ini sudah lewat."
         elif unavailable:
             reason = "Menunggu " + ", ".join(jobs[i].title for i in sorted(unavailable)) + "."
         else:
-            cutoff = " sebelum tenggat" if job.deadline else ""
+            cutoff = " sebelum deadline" if job.deadline else ""
             reason = f"Tidak ada slot utuh {minutes} menit{cutoff}"
             if not any(min(end, job.latest_end) - max(begin, job.earliest) >= job.duration for begin, end in free):
                 activity = activities[index]
@@ -340,7 +340,7 @@ def plan_day(
             jobs[index].rank < first.rank and finishes + gap + first.duration > first.latest_end
             for index, _, finishes in placed[1:]
         ):
-            reason = "Gunakan slot ini agar tugas selesai sebelum atau tepat pada tenggat."
+            reason = "Gunakan slot ini agar tugas selesai sebelum atau tepat pada deadline."
         elif decision and decision.startswith(first.title + " "):
             reason = decision
         elif first_index in preferred:
@@ -364,7 +364,7 @@ def plan_day(
         recommendation=recommendation,
         next_step=(
             "Perluas jam tersedia, pilih batas yang boleh diubah, atau pindahkan kegiatan yang belum muat "
-            "ke hari lain jika tenggatnya mengizinkan."
+            "ke hari lain jika deadlinenya mengizinkan."
         ) if deferred else None,
     )
 

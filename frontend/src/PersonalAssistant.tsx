@@ -112,12 +112,12 @@ function DailyPlanResult({ plan, zone, details, token, onEdit, saving, onSavingC
                     {isSaved ? (item.kind === 'task' ? 'Tugas terjadwal' : 'Agenda tetap di kalender')
                       : item.kind === 'fixed' ? 'Agenda tetap'
                       : item.kind === 'required' ? 'Kebutuhan wajib'
-                      : item.deadline ? 'Bertenggat'
+                      : item.deadline ? 'Dengan deadline'
                       : item.has_time_constraint ? 'Ada batas waktu' : 'Fleksibel'}
                   </span>
                   {item.priority && <PlanPriority priority={item.priority} />}
                   {item.deadline && (
-                    <span>· Tenggat <time dateTime={item.deadline}>{formatInstant(Date.parse(item.deadline), zone)} {zoneLabel(zone)}</time></span>
+                    <span>· Deadline <time dateTime={item.deadline}>{formatInstant(Date.parse(item.deadline), zone)} {zoneLabel(zone)}</time></span>
                   )}
                 </div>
 
@@ -139,13 +139,14 @@ function DailyPlanResult({ plan, zone, details, token, onEdit, saving, onSavingC
                         href={item.kind === 'fixed' ? calendarLink(item.starts_at, zone) : `#tugas-personal?${new URLSearchParams({
                           baru: '1', judul: item.title, menit: String((Date.parse(item.ends_at) - Date.parse(item.starts_at)) / 60000),
                           prioritas: item.priority ?? 'medium',
+                          mulai: item.starts_at, selesai: item.ends_at,
                         })}`}
                         className="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
                       >
                         {item.kind === 'fixed' ? 'Tambah agenda dari Kalender' : 'Buat tugas'}
                       </a>
                       {item.kind !== 'fixed' && (
-                        <p className="text-xs text-slate-600">Setelah tugas disimpan, pilih Cari waktu untuk menjadwalkannya.</p>
+                        <p className="text-xs text-slate-600">Setelah tugas dibuat, kamu bisa mengonfirmasi slot ini.</p>
                       )}
                     </div>
                   )}
@@ -192,7 +193,7 @@ function DailyPlanResult({ plan, zone, details, token, onEdit, saving, onSavingC
                   {item.duration_unknown
                     ? <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950">Durasi belum diketahui</span>
                     : item.overdue
-                    ? <span className="inline-block rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-900">Lewat tenggat</span>
+                    ? <span className="inline-block rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-900">Lewat deadline</span>
                     : null}
                 </div>
                 {(!item.overdue || item.duration_unknown) && (
@@ -200,7 +201,7 @@ function DailyPlanResult({ plan, zone, details, token, onEdit, saving, onSavingC
                 )}
                 {item.deadline && (
                   <p className="mt-1 text-xs text-slate-600">
-                    Tenggat <time dateTime={item.deadline}>{formatInstant(Date.parse(item.deadline), zone)} {zoneLabel(zone)}</time>
+                    Deadline <time dateTime={item.deadline}>{formatInstant(Date.parse(item.deadline), zone)} {zoneLabel(zone)}</time>
                   </p>
                 )}
               </li>

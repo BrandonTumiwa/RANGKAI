@@ -132,7 +132,7 @@ export function TaskTimeSearch({ url, token, zone, id, requestedSessions = 1, du
         </legend>
         <p className="mt-1 text-sm text-slate-600">
           {multiSession ? `${requestedSessions} sesi × ` : 'Durasi '}{formatDuration(duration)}
-          {dueAt && <> · Tenggat <time dateTime={dueAt}>{formatInstant(Date.parse(dueAt), zone)} {zoneLabel(zone)}</time></>}
+          {dueAt && <> · Deadline <time dateTime={dueAt}>{formatInstant(Date.parse(dueAt), zone)} {zoneLabel(zone)}</time></>}
         </p>
         {!multiSession && (
           <fieldset className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
