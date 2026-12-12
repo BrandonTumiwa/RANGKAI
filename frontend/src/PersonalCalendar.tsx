@@ -109,25 +109,44 @@ function AgendaForm({
 function CalendarDay({ date, zone, today, agendas }: { date: string; zone: string; today: boolean; agendas: Agenda[] }) {
   const start = dateStamp(date)
   const entries = entriesForLocalDay(agendas, date, zone)
+  const hasEntries = entries.length > 0
 
   return (
     <li aria-current={today ? 'date' : undefined} className="min-w-0 bg-white md:min-h-56">
-      <div className={`flex items-baseline justify-between gap-2 border-b border-slate-100 px-4 py-2.5 md:block ${today ? 'bg-indigo-50' : 'bg-slate-50'}`}>
-        <h3 className={`text-sm font-semibold ${today ? 'text-indigo-800' : 'text-slate-800'}`}>{weekdayFormat.format(start)}</h3>
-        <p className="text-xs text-slate-600 md:mt-0.5">{dateFormat.format(start)}</p>
+      <div className={`flex items-baseline justify-between gap-2 border-b border-slate-100 px-4 ${hasEntries || today ? 'py-2.5' : 'py-2'} md:block md:py-2.5 ${today ? 'bg-indigo-50' : 'bg-slate-50'}`}>
+        <div className="flex items-baseline gap-2 md:block">
+          <h3 className={`text-sm font-semibold ${today ? 'text-indigo-800' : 'text-slate-800'}`}>{weekdayFormat.format(start)}</h3>
+          <p className="text-xs text-slate-600 md:mt-0.5">{dateFormat.format(start)}</p>
+        </div>
+        {!hasEntries && (
+          <span className="text-xs text-slate-500 md:hidden">{today ? 'Kosong hari ini' : 'Kosong'}</span>
+        )}
       </div>
-      {entries.length > 0 && (
-        <ul className="space-y-2 px-1 pt-2 pb-3">
+      {hasEntries && (
+        <ul className="space-y-2 px-1.5 pt-2 pb-3">
           {entries.map(agenda => {
+            const isTeam = agenda.kind === 'team_task'
+            const isPersonal = agenda.kind === 'personal_task'
+            const cardStyle = isTeam
+              ? 'border-violet-200 bg-violet-50/50'
+              : isPersonal
+              ? 'border-indigo-200 bg-indigo-50/70'
+              : 'border-slate-200 bg-slate-50'
+            const stripeStyle = isTeam
+              ? 'bg-violet-600'
+              : isPersonal
+              ? 'bg-indigo-600'
+              : 'bg-slate-300'
+            const kindLabel = isTeam ? 'Sesi Tim' : isPersonal ? 'Tugas Personal' : 'Agenda tetap'
             return (
-              <li key={agenda.id} className={`min-w-0 rounded-lg px-3 py-2.5 ring-1 ring-inset ${agenda.kind !== 'fixed_agenda'
-                ? 'bg-indigo-50 ring-indigo-100' : 'bg-slate-50 ring-slate-200'}`}>
-                <p className="text-sm leading-snug font-bold wrap-anywhere text-slate-950">{agenda.title}</p>
-                <p className="mt-0.5 text-xs text-slate-600">{agenda.kind === 'team_task' ? 'Tugas Tim' : agenda.kind === 'personal_task' ? 'Tugas terjadwal' : 'Agenda tetap'}</p>
+              <li key={agenda.id} className={`relative min-w-0 overflow-hidden rounded-lg border py-2.5 pr-2.5 pl-3.5 ${cardStyle}`}>
+                <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${stripeStyle}`} />
+                <p className="text-xs font-semibold text-slate-600">{kindLabel}</p>
+                <p className="mt-0.5 text-sm leading-snug font-bold wrap-anywhere text-slate-950">{agenda.title}</p>
                 <p className="mt-1 text-xs leading-4 font-medium tracking-tight text-slate-700 tabular-nums">
                   {calendarDayTime(agenda, date, zone)}
                 </p>
-                {agenda.kind === 'personal_task' && agenda.priority && (
+                {isPersonal && agenda.priority && (
                   <p className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${priorities[agenda.priority].badge}`}>
                     <span className="sr-only">Prioritas </span>{priorities[agenda.priority].label}
                   </p>

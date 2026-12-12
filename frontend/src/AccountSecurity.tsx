@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { inputClass, primaryButton } from './personalStyles'
+import { inputClass, primaryButton, secondaryButton } from './personalStyles'
 import { changeAccountPassword } from './supabase'
 
 export function AccountSecurity({ userId, email }: { userId: string; email: string }) {
@@ -60,11 +60,12 @@ export function AccountSecurity({ userId, email }: { userId: string; email: stri
   }
 
   return (
-    <section aria-labelledby="settings-security" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <h2 id="settings-security" className="text-lg font-semibold">Keamanan akun</h2>
+    <section aria-labelledby="settings-security" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <h2 id="settings-security" className="text-lg font-semibold text-slate-950">Keamanan akun</h2>
+      <p className="mt-1 text-sm text-slate-600">Perbarui kata sandi untuk akun yang masuk menggunakan email.</p>
       <details className="mt-3">
-        <summary className="cursor-pointer text-sm font-semibold focus-visible:outline-2 focus-visible:outline-indigo-600">Ubah kata sandi</summary>
-        <form className="mt-4 max-w-xs space-y-3" onSubmit={submit} aria-busy={saving}
+        <summary className={`${secondaryButton} inline-flex cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>Ubah kata sandi</summary>
+        <form className="mt-4 max-w-sm space-y-3" onSubmit={submit} aria-busy={saving}
           onChange={() => { setError(''); setSuccess('') }}>
           <fieldset disabled={saving} className="min-w-0 space-y-3">
             <label className="block text-sm font-semibold">

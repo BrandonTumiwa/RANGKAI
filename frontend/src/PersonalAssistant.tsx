@@ -50,7 +50,6 @@ function DailyPlanResult({ plan, zone, details, token, onEdit, saving, onSavingC
   const [saved, setSaved] = useState<Record<string, string>>({})
   const proposed = plan.scheduled.filter(item => !item.is_saved && !(item.task_id && saved[item.task_id]))
   const savedItems = plan.scheduled.filter(item => item.is_saved || Boolean(item.task_id && saved[item.task_id]))
-  const canCreateTask = proposed.some(item => !item.task_id && item.kind !== 'fixed')
   const displayTime = (stamp: string) => localDate(Date.parse(stamp), zone) === plan.date
     ? formatClock(Date.parse(stamp), zone) : formatInstant(Date.parse(stamp), zone)
 
@@ -75,11 +74,6 @@ function DailyPlanResult({ plan, zone, details, token, onEdit, saving, onSavingC
         </div>
       )}
 
-      {canCreateTask && (
-        <p className="mt-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
-          Pilih <strong>Buat tugas</strong> untuk aktivitas baru, lalu buka <strong>Cari waktu</strong>. Sesi masuk Kalender setelah slot dikonfirmasi.
-        </p>
-      )}
       {plan.time_zone !== zone && <p className="mt-2 text-xs text-slate-600">Hari rencana di {zoneLabel(plan.time_zone)} · Jam ditampilkan di {zoneLabel(zone)}</p>}
       {plan.assumptions.map(assumption => <p key={assumption} className="mt-2 text-xs text-slate-600">{assumption}</p>)}
 
@@ -140,15 +134,20 @@ function DailyPlanResult({ plan, zone, details, token, onEdit, saving, onSavingC
                       Cari waktu di Tugas Personal
                     </a>
                   ) : !item.is_saved && !item.task_id && (
-                    <a
-                      href={item.kind === 'fixed' ? calendarLink(item.starts_at, zone) : `#tugas-personal?${new URLSearchParams({
-                        baru: '1', judul: item.title, menit: String((Date.parse(item.ends_at) - Date.parse(item.starts_at)) / 60000),
-                        prioritas: item.priority ?? 'medium',
-                      })}`}
-                      className="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
-                    >
-                      {item.kind === 'fixed' ? 'Tambah agenda dari Kalender' : 'Buat tugas'}
-                    </a>
+                    <div className="space-y-1">
+                      <a
+                        href={item.kind === 'fixed' ? calendarLink(item.starts_at, zone) : `#tugas-personal?${new URLSearchParams({
+                          baru: '1', judul: item.title, menit: String((Date.parse(item.ends_at) - Date.parse(item.starts_at)) / 60000),
+                          prioritas: item.priority ?? 'medium',
+                        })}`}
+                        className="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+                      >
+                        {item.kind === 'fixed' ? 'Tambah agenda dari Kalender' : 'Buat tugas'}
+                      </a>
+                      {item.kind !== 'fixed' && (
+                        <p className="text-xs text-slate-600">Setelah tugas disimpan, pilih Cari waktu untuk menjadwalkannya.</p>
+                      )}
+                    </div>
                   )}
                 </div>
 

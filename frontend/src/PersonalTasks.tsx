@@ -24,7 +24,7 @@ const tasksUrl = '/api/personal-tasks'
 const maxDuration = 2_147_483_647
 const PersonalSchedule = lazy(() => import('./PersonalSchedule'))
 const DateTimeField = lazy(() => import('./DateTimeField'))
-const taskColumns = 'sm:grid-cols-[minmax(0,1.8fr)_4.75rem_minmax(0,1fr)_4.75rem_8rem] sm:gap-x-3 sm:px-6'
+const taskColumns = 'md:grid-cols-[minmax(0,1.6fr)_6.5rem_minmax(0,1.1fr)_5.5rem_10.5rem] md:gap-x-3 md:px-6'
 function deadlineOrder(dueAt: string | null) {
   return dueAt === null ? Infinity : Date.parse(dueAt)
 }
@@ -322,8 +322,8 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
         {tasks && initialTask && !linkedTaskFound && <p role="status" className="px-5 py-3 text-sm text-slate-600">Tugas yang diminta tidak ditemukan.</p>}
         {tasks && tasks.length > 0 && (
           <>
-            <div aria-hidden="true" className={`hidden bg-slate-50 py-2.5 text-xs font-semibold text-slate-600 sm:grid ${taskColumns}`}>
-              <span>Judul</span>
+            <div aria-hidden="true" className={`hidden bg-slate-50 py-2.5 text-xs font-semibold text-slate-600 md:grid ${taskColumns}`}>
+              <span>Judul &amp; status</span>
               <span>Durasi</span>
               <span>Tenggat</span>
               <span>Prioritas</span>
@@ -337,20 +337,36 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
                 const canSearch = !task.completed && !overdue
                 const open = panel?.taskId === task.id && (panel.kind !== 'search' || canSearch) ? panel.kind : undefined
                 return (
-                <li key={task.id} ref={task.id === initialTask ? initialRow : undefined} tabIndex={task.id === initialTask ? -1 : undefined}>
-                  <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-5 py-4 text-sm ${taskColumns}`}>
-                    <div className="col-span-2 min-w-0 sm:col-span-1">
-                      <p className="font-semibold wrap-anywhere">{task.title}</p>
-                      {task.completed ? <span className="mt-1 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-900">Selesai</span>
-                        : <p className="mt-0.5 text-xs text-slate-600">
-                        {scheduled ? 'Terjadwal' : savedCount ? 'Terjadwal sebagian' : 'Belum terjadwal'}
-                        {task.session_count > 1 && ` · ${savedCount} dari ${task.session_count} sesi`}
-                      </p>}
+                <li
+                  key={task.id}
+                  ref={task.id === initialTask ? initialRow : undefined}
+                  tabIndex={task.id === initialTask ? -1 : undefined}
+                  className={open ? 'bg-indigo-50/25' : undefined}
+                >
+                  <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-5 py-4 text-sm md:items-center ${taskColumns}`}>
+                    <div className="col-span-2 min-w-0 md:col-span-1">
+                      <p className="font-semibold wrap-anywhere text-slate-950">{task.title}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                        {task.completed ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900">
+                            <span aria-hidden="true">✓</span>Selesai
+                          </span>
+                        ) : (
+                          <span className={`inline-flex items-center rounded-full px-2 py-0.5 font-semibold ${scheduled
+                            ? 'bg-indigo-100 text-indigo-900'
+                            : savedCount > 0
+                            ? 'bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200'
+                            : 'bg-slate-100 text-slate-700'}`}>
+                            {scheduled ? 'Terjadwal' : savedCount ? 'Terjadwal sebagian' : 'Belum terjadwal'}
+                            {task.session_count > 1 && ` · ${savedCount}/${task.session_count} sesi`}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-slate-600">
+                    <p className="text-slate-700 tabular-nums">
                       <span className="sr-only">Durasi </span>{task.session_count > 1 ? `${task.session_count} hari × ` : ''}{formatDuration(task.duration_minutes)}
                     </p>
-                    <div className="col-start-1 row-start-3 min-w-0 wrap-anywhere text-slate-600 sm:col-start-auto sm:row-start-auto">
+                    <div className="col-start-1 row-start-3 min-w-0 wrap-anywhere text-slate-600 md:col-start-auto md:row-start-auto">
                       {task.due_at ? (
                         <time dateTime={task.due_at}>
                           <span className="sr-only">Tenggat </span>{formatInstant(Date.parse(task.due_at), zone)} {zoneLabel(zone)}
@@ -358,28 +374,30 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
                       ) : 'Tanpa tenggat'}
                       {overdue && <div className="mt-1"><OverdueTaskBadge /></div>}
                     </div>
-                    <span className="col-start-2 row-span-2 row-start-2 justify-self-end sm:col-start-auto sm:row-span-1 sm:row-start-auto sm:justify-self-start">
+                    <span className="col-start-2 row-span-2 row-start-2 justify-self-end md:col-start-auto md:row-span-1 md:row-start-auto md:justify-self-start">
                       <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${priorities[task.priority].badge}`}>
                         <span className="sr-only">Prioritas </span>{priorities[task.priority].label}
                       </span>
                     </span>
-                    <div className="col-span-2 flex flex-wrap items-start gap-2 sm:col-span-1 sm:flex-col">
-                      {savedCount > 0 && <button type="button" aria-expanded={open === 'schedule'}
-                        aria-controls={open === 'schedule' ? `kelola-${task.id}` : undefined}
-                        onClick={() => togglePanel(task.id, 'schedule')}
-                        className="rounded-md border border-indigo-200 px-2 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50">
-                        Kelola jadwal
-                      </button>}
-                      {task.first_scheduled_at && <a href={calendarLink(task.first_scheduled_at, zone)} className="rounded-sm px-1 py-1 text-xs font-semibold text-indigo-800 underline underline-offset-2">Lihat di Kalender</a>}
+                    <div className="col-span-2 flex flex-wrap items-center gap-2 pt-1 md:col-span-1 md:flex-col md:items-start md:pt-0">
                       {canSearch && !scheduled && <button type="button" aria-label={`Cari waktu untuk ${task.title}`}
                         aria-expanded={open === 'search'} aria-controls={open === 'search' ? `cari-waktu-${task.id}` : undefined}
                         onClick={() => togglePanel(task.id, 'search')}
-                        className="rounded-md border border-indigo-200 px-2 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50">
-                        {savedCount ? `Cari waktu untuk ${task.session_count - savedCount} sesi tersisa` : 'Cari waktu'}
+                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-left text-xs font-semibold text-indigo-800 hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-600">
+                        {savedCount ? `Cari waktu (${task.session_count - savedCount} sesi)` : 'Cari waktu'}
                       </button>}
-                      <button type="button" disabled={Boolean(savingStatus)} onClick={() => void changeCompletion(task)} className="rounded-sm px-1 py-1 text-xs font-semibold text-indigo-800 underline underline-offset-2 disabled:opacity-60">
-                        {savingStatus === task.id ? 'Menyimpan…' : task.completed ? 'Aktifkan kembali' : 'Tandai selesai'}
-                      </button>
+                      {savedCount > 0 && <button type="button" aria-expanded={open === 'schedule'}
+                        aria-controls={open === 'schedule' ? `kelola-${task.id}` : undefined}
+                        onClick={() => togglePanel(task.id, 'schedule')}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-indigo-600">
+                        Kelola jadwal
+                      </button>}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {task.first_scheduled_at && <a href={calendarLink(task.first_scheduled_at, zone)} className="rounded-sm py-0.5 text-xs font-semibold text-indigo-800 underline underline-offset-2">Lihat di Kalender</a>}
+                        <button type="button" disabled={Boolean(savingStatus)} onClick={() => void changeCompletion(task)} className="rounded-sm py-0.5 text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-indigo-800 disabled:opacity-60">
+                          {savingStatus === task.id ? 'Menyimpan…' : task.completed ? 'Aktifkan kembali' : 'Tandai selesai'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                   {overdue && <p className="px-5 pb-4 text-sm text-slate-700 sm:px-6">Pencarian waktu baru memerlukan tenggat yang masih memungkinkan sesi selesai.</p>}

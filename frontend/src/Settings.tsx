@@ -79,17 +79,18 @@ function ProfileSettings({ token, displayName, email, onProfileSaved }: {
   }
 
   return (
-    <section aria-labelledby="settings-profile" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <h2 id="settings-profile" className="text-lg font-semibold">Profil</h2>
-      <form onSubmit={save} aria-busy={saving} className="mt-4 max-w-xs space-y-3">
-        <label className="block text-sm font-semibold">
+    <section aria-labelledby="settings-profile" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <h2 id="settings-profile" className="text-lg font-semibold text-slate-950">Profil</h2>
+      <p className="mt-1 text-sm text-slate-600">Nama tampilan digunakan di ruang Personal dan daftar anggota Tim.</p>
+      <form onSubmit={save} aria-busy={saving} className="mt-4 max-w-sm space-y-3">
+        <label className="block text-sm font-semibold text-slate-900">
           Nama tampilan
           <input name="display_name" className={inputClass} required maxLength={100} disabled={saving} value={name}
             onChange={event => { setName(event.target.value); setSaved(false); setError('') }} />
         </label>
-        <label className="block text-sm font-semibold">
-          Email
-          <input className={inputClass} type="email" readOnly value={email ?? ''} />
+        <label className="block text-sm font-semibold text-slate-900">
+          Email akun
+          <input className={`${inputClass} cursor-default bg-slate-50 text-slate-600`} type="email" readOnly value={email ?? ''} />
         </label>
         <button type="submit" className={primaryButton} disabled={saving || name.trim() === displayName}>
           {saving ? 'Menyimpan…' : 'Simpan profil'}
@@ -107,18 +108,23 @@ export function Settings({ zone, onZoneChange, theme, onThemeChange, token, disp
   token: string; displayName: string; email?: string; passwordAccountId?: string; onProfileSaved: (displayName: string) => void
 }) {
   return <div className="max-w-2xl space-y-5">
-    <h1 className="text-3xl font-semibold tracking-tight">Pengaturan</h1>
+    <h1 className="text-3xl font-semibold tracking-tight text-slate-950">Pengaturan</h1>
     <ProfileSettings token={token} displayName={displayName} email={email} onProfileSaved={onProfileSaved} />
     {passwordAccountId && email && <AccountSecurity key={passwordAccountId} userId={passwordAccountId} email={email} />}
-    <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <ZoneSelect zone={zone} onChange={onZoneChange} />
-      <label className="block w-full max-w-xs text-sm font-semibold text-slate-700">
-        Tema
-        <select className={inputClass} value={theme} onChange={event => onThemeChange(event.target.value as ThemePreference)}>
-          {Object.entries(themes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
-      </label>
-      <p className="text-sm text-slate-600">Pilihan zona waktu dan tema disimpan di browser ini.</p>
-    </div>
+    <section aria-labelledby="settings-preferences" className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div>
+        <h2 id="settings-preferences" className="text-lg font-semibold text-slate-950">Zona waktu &amp; tema</h2>
+        <p className="mt-1 text-sm text-slate-600">Pilihan zona waktu dan tema disimpan di browser ini.</p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ZoneSelect zone={zone} onChange={onZoneChange} />
+        <label className="block w-full max-w-xs text-sm font-semibold text-slate-700">
+          Tema
+          <select className={inputClass} value={theme} onChange={event => onThemeChange(event.target.value as ThemePreference)}>
+            {Object.entries(themes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+    </section>
   </div>
 }

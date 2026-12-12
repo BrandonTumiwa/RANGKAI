@@ -193,7 +193,7 @@ export function ScheduleResult({
             {issue.action === 'search' && (
               <button type="button" onClick={onRetry} className={secondaryButton}>Cari waktu lagi</button>
             )}
-            {issue.action === 'calendar' && <a href="#kalender" className={secondaryButton}>Lihat di Kalender</a>}
+            {issue.action === 'calendar' && <a href="#kalender" className={`${secondaryButton} inline-flex items-center`}>Lihat di Kalender</a>}
             {issue.action === 'refresh' && <button type="button" onClick={move?.onStale} className={secondaryButton}>Muat ulang sesi</button>}
           </>
         )}
@@ -202,7 +202,7 @@ export function ScheduleResult({
             <p role="status" className="font-semibold text-emerald-800">
               {suggestion.slots.length} sesi {saved.already_saved ? 'sudah ada di kalender.' : 'berhasil disimpan ke kalender.'}
             </p>
-            <a href={calendarLink(saved.starts_at, zone)} className={secondaryButton}>Lihat di Kalender</a>
+            <a href={calendarLink(saved.starts_at, zone)} className={`${secondaryButton} inline-flex items-center`}>Lihat di Kalender</a>
           </>
         )}
       </div>

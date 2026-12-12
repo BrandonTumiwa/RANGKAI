@@ -153,6 +153,8 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
   const assignmentNotice = useRef<HTMLParagraphElement>(null)
   const managementNotice = useRef<HTMLParagraphElement>(null)
   const menu = useRef<HTMLDetailsElement>(null)
+  const menuTrigger = useRef<HTMLElement>(null)
+  const admissionTrigger = useRef<HTMLElement | null>(null)
   const completionNotice = useRef<HTMLParagraphElement>(null)
 
   useEffect(() => {
@@ -366,7 +368,11 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
   }
 
   function openAdmission(mode: Admission) {
-    if (menu.current) menu.current.open = false
+    if (menu.current?.open) {
+      menu.current.open = false
+      menuTrigger.current?.focus()
+    }
+    admissionTrigger.current = menuTrigger.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     setError('')
     setAdmission(mode)
   }
@@ -374,6 +380,9 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
   function closeAdmission() {
     setError('')
     setAdmission(undefined)
+    const trigger = admissionTrigger.current
+    admissionTrigger.current = null
+    requestAnimationFrame(() => trigger?.focus())
   }
 
   async function act(run: () => Promise<unknown>, reportError: (message: string) => void = setError) {
@@ -574,8 +583,14 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
               {teams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>}
-          {!!teams?.length && <details ref={menu} className="relative">
-            <summary className={`${secondaryButton} cursor-pointer list-none`}>Kelola tim</summary>
+          {!!teams?.length && <details ref={menu} className="relative" onKeyDown={event => {
+            if (event.key === 'Escape' && menu.current?.open) {
+              event.stopPropagation()
+              menu.current.open = false
+              menuTrigger.current?.focus()
+            }
+          }}>
+            <summary ref={menuTrigger} className={`${secondaryButton} cursor-pointer list-none`}>Kelola tim</summary>
             <div className="absolute left-0 z-10 mt-1.5 grid min-w-36 gap-1 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md sm:left-auto sm:right-0">
               <button type="button" className="rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => openAdmission('create')}>Buat tim</button>
               <button type="button" className="rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => openAdmission('join')}>Gabung tim</button>
