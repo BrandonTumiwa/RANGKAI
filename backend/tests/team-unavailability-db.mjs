@@ -517,7 +517,72 @@ try{
   assert.equal(await call('a', 'decide_deadline', acceptedExtension), 'approved')
   assert.equal(await call('b', 'submit_once', revisedAttempt), revisedRequest)
   assert.deepEqual((await actionsFor('b', revisedRequest)).map(item => item.status), ['approved'])
+  assert.deepEqual((await actionsFor('b', notificationDeadlineTask)).map(item => item.kind), ['assignment'])
   console.log('PASS approval inbox: initial and replacement proposals, extension, results, replay, recipient gate, and transaction rollback')
+
+  const responsibility = async (ch, taskId) => (await inbox(ch)).items
+    .filter(item => item.task_id === taskId).map(item => [item.kind, item.status])
+  assert.deepEqual(await responsibility('b', urgent), [])
+  const newAssignment = duration => ({
+    p_team: team, p_assignee: users.c.id, p_title: duration ? 'Notifikasi tugas bersesi' : 'Notifikasi tugas deadline',
+    p_due: notifyTime(23), p_duration: duration, p_priority: 'medium', p_request: randomUUID(),
+  })
+  for (const duration of [null, 60]) {
+    const input = newAssignment(duration)
+    const id = await call('a', 'assign', input)
+    assert.equal(await call('a', 'assign', input), id)
+    const notices = await actionsFor('c', id)
+    assert.equal(notices.length, 1)
+    assert.deepEqual([notices[0].kind, notices[0].status, notices[0].task_id], ['assignment', 'assigned', id])
+    assert.equal(notices[0].read_at, null)
+    for (const other of ['a', 'b', 'f']) assert.deepEqual(await actionsFor(other, id), [])
+    await assert.rejects(() => readNotice('b', notices[0].id), error => error.code === 'PT404')
+    await assert.rejects(() => readNotice('f', notices[0].id), error => error.code === 'PT404')
+    await readNotice('c', notices[0].id)
+    await call('a', 'edit_task', { p_team: team, p_task: id, p_title: input.p_title, p_description: '' })
+    assert.deepEqual(await responsibility('c', id), [['assignment', 'assigned']])
+
+    const source = duration
+      ? await call('c', 'propose', { p_team: team, p_task: id, p_start: notifyTime(16), p_version: 0 })
+      : await call('c', 'request_deadline', {
+        p_team: team, p_task: id, p_due: new Date(Date.parse(notifyTime(23)) + 86400000).toISOString(),
+        p_reason: 'Uji pembatalan',
+      })
+    await assert.rejects(() => db.transaction(async tx => {
+      await actor(tx, 'a')
+      await tx.query('select public.rangkai_team_cancel_task($1,$2)', [team, id])
+      throw new Error('rollback pembatalan')
+    }), /rollback pembatalan/)
+    assert.equal(taskBy(await detail('c'), id).cancelled_at, null)
+    assert.deepEqual(await responsibility('c', id), [['assignment', 'assigned']])
+
+    await cancelTask(id)
+    await cancelTask(id)
+    const cancelled = taskBy(await detail('c'), id)
+    assert.ok(cancelled.cancelled_at)
+    assert.equal(duration
+      ? cancelled.proposals.find(item => item.id === source).status
+      : cancelled.deadline_requests.find(item => item.id === source).status, duration ? 'cancelled' : 'closed')
+    assert.deepEqual(await responsibility('c', id), [['task_cancelled', 'cancelled'], ['assignment', 'assigned']])
+    for (const other of ['a', 'b', 'f']) assert.deepEqual(await actionsFor(other, id), [])
+    await assert.rejects(() => detail('f'), error => error.code === 'PT403')
+  }
+  const rolledBack = newAssignment(null)
+  await assert.rejects(() => db.transaction(async tx => {
+    await actor(tx, 'a')
+    const { p_team, p_assignee, p_title, p_duration, p_due, p_priority, p_request } = rolledBack
+    await tx.query('select public.rangkai_team_assign($1,$2,$3,$4,$5,$6,$7)', [
+      p_team, p_assignee, p_title, p_duration, p_due, p_priority, p_request,
+    ])
+    throw new Error('rollback penugasan')
+  }), /rollback penugasan/)
+  assert.deepEqual(await actionsFor('c', rolledBack.p_request), [])
+  assert.ok(!(await detail('c')).tasks.some(task => task.id === rolledBack.p_request))
+  const done = await call('a', 'assign', rolledBack)
+  await call('c', 'status', { p_team: team, p_task: done, p_status: 'done' })
+  await assert.rejects(() => cancelTask(done), error => error.code === 'PT409')
+  assert.deepEqual(await responsibility('c', done), [['assignment', 'assigned']])
+  console.log('PASS responsibility inbox: both assignment types, no-op edit, replay and rollback, cancellation with pending requests, recipient isolation')
 
   const future = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
   const makeTask = title => db.transaction(async tx => {
@@ -550,6 +615,68 @@ try{
   assert.equal((await savePersonal('f', checked, openFrom, openTo)).already_saved, true)
   assert.equal(await countPersonal(checked), 1)
   console.log('PASS Personal task creation alone, ownership, duration, expiry, fresh conflict, and idempotent confirmation')
+
+  const editPersonal = (who, taskId, { title = 'Edit judul', duration = 90, due = null, sessions = 1 } = {}) =>
+    db.transaction(async tx => {
+      await actor(tx, who)
+      return (await tx.query("select * from public.rangkai_personal_edit_task($1,$2,$3,$4,'high',$5)",
+        [taskId, title, duration, due, sessions])).rows[0]
+    })
+  const editable = await makeTask('Tugas dapat diedit')
+  await assert.rejects(() => editPersonal('a', editable), e => e.code === 'PT404')
+  await assert.rejects(() => editPersonal('f', editable, { duration: 0 }), e => e.code === '23514')
+  const completionAs = (who, value) => db.transaction(async tx => {
+    await actor(tx, who)
+    return (await tx.query('update public.personal_tasks set completed = $1 where id = $2 returning completed',
+      [value, editable])).rows
+  })
+  assert.deepEqual(await completionAs('a', true), [])
+  assert.deepEqual(await completionAs('f', true), [{ completed: true }])
+  for (const [column, value] of [['title', 'Lewati RPC'], ['duration_minutes', 30], ['due_at', openTo],
+    ['priority', 'low'], ['session_count', 3]]) {
+    for (const id of [editable, checked]) {
+      await assert.rejects(() => db.transaction(async tx => {
+        await actor(tx, 'f')
+        await tx.query(`update public.personal_tasks set ${column} = $1 where id = $2`, [value, id])
+      }), e => e.code === '42501')
+    }
+  }
+  const editedPersonal = await editPersonal('f', editable, { due: openTo, sessions: 2 })
+  assert.deepEqual([editedPersonal.id, editedPersonal.title, editedPersonal.duration_minutes, editedPersonal.session_count, editedPersonal.priority, editedPersonal.completed],
+    [editable, 'Edit judul', 90, 2, 'high', true])
+  assert.equal(new Date(editedPersonal.due_at).toISOString(), new Date(openTo).toISOString())
+  assert.equal(await countPersonal(editable), 0)
+  assert.deepEqual(await completionAs('f', false), [{ completed: false }])
+  await assert.rejects(() => editPersonal('f', checked, { duration: 60 }), e => e.code === 'PT409' && e.message === 'task_already_scheduled')
+  const savedRow = (await db.query('select title, ends_at from calendar_slots where personal_task_id=$1',[checked])).rows[0]
+  assert.equal(savedRow.title, 'Usulan Asisten')
+  assert.equal(new Date(savedRow.ends_at).toISOString(), new Date(openTo).toISOString())
+
+  const editWins = await makeTask('Edit menang sebelum simpan sesi')
+  await editPersonal('f', editWins)
+  await assert.rejects(() => savePersonal('f', editWins, future + 'T12:00:00+07:00', future + 'T13:00:00+07:00'),
+    e => e.code === 'PT422' && e.message === 'schedule_invalid')
+  assert.equal(await countPersonal(editWins), 0)
+  assert.equal((await savePersonal('f', editWins, future + 'T12:00:00+07:00', future + 'T13:30:00+07:00')).session_count, 1)
+  console.log('PASS Personal edit checks owner, input, metadata and status, with stale edit and stale slot rejected')
+
+  await db.query(`insert into public.team_notifications(team_id,recipient_id,task_id,source_id,kind,status)
+    select $1,$2,$3,gen_random_uuid(),'assignment','assigned' from generate_series(1,57)`,
+  [team, users.b.id, notifiedTask])
+  const priorA = await inbox('a')
+  const priorB = await inbox('b')
+  assert.equal(priorB.items.length, 50)
+  assert.ok(priorB.unread_count > priorB.items.length)
+  const firstRead = await readNotice('b', priorB.items[0].id)
+  const readB = await call('b', 'read_all_notifications')
+  assert.equal(readB.unread_count, 0)
+  assert.equal(readB.items.length, 50)
+  assert.ok(readB.items.every(item => item.read_at && item.task_id && item.source_id))
+  assert.deepEqual(await inbox('a'), priorA)
+  assert.deepEqual(await readNotice('b', priorB.items[0].id), firstRead)
+  assert.deepEqual(await call('b', 'read_all_notifications'), readB)
+  assert.deepEqual(await call('f', 'read_all_notifications'), { unread_count: 0, items: [] })
+  console.log('PASS read-all includes rows beyond first page, preserves original read time and links, and isolates accounts')
 } finally {
   await db.close()
 }

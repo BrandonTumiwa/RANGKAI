@@ -37,6 +37,16 @@ class TeamDecisions(TestCase):
         self.calls.append((token, action, json))
         if token == "Bearer outside":
             return httpx.Response(403, json={"code": "PT403", "message": "internal message"})
+        if action in ("notifications", "read_all_notifications"):
+            items = [{
+                "id": id_, "team_id": TEAM, "team_name": "Tim Uji", "task_id": TASK,
+                "task_title": "Tugas uji", "source_id": TASK, "kind": kind, "status": status,
+                "created_at": "2026-12-13T10:00:00+07:00", "read_at": None,
+            } for id_, kind, status in ((PROPOSAL, "assignment", "assigned"), (ITEM, "task_cancelled", "cancelled"))]
+            if action == "read_all_notifications":
+                for item in items:
+                    item["read_at"] = item["created_at"]
+            return httpx.Response(200, json={"unread_count": sum(item["read_at"] is None for item in items), "items": items})
         role = "leader" if token == "Bearer leader" else "member"
         if action == "detail":
             actor = LEADER if role == "leader" else READER if token == "Bearer reader" else MEMBER
@@ -103,6 +113,22 @@ class TeamDecisions(TestCase):
         self.assertEqual(self.client.post(url, headers={"Authorization": "Bearer leader"}, json=without_id).status_code, 422)
         self.assertEqual(self.client.post(url, headers={"Authorization": "Bearer member"}, json=ASSIGNMENT).status_code, 403)
         self.assertEqual(self.assigned, set())
+
+    def test_inbox_exposes_responsibility_notifications_using_the_session(self):
+        response = self.client.get("/api/teams/notifications", headers={"Authorization": "Bearer member"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["unread_count"], 2)
+        self.assertEqual([(row["kind"], row["status"]) for row in response.json()["items"]],
+                         [("assignment", "assigned"), ("task_cancelled", "cancelled")])
+        self.assertEqual(self.calls[-1], ("Bearer member", "notifications", {}))
+
+    def test_read_all_uses_only_session_identity(self):
+        response = self.client.post("/api/teams/notifications/read-all", headers={"Authorization": "Bearer member"},
+                                    json={"recipient_id": LEADER})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["unread_count"], 0)
+        self.assertTrue(all(item["read_at"] for item in response.json()["items"]))
+        self.assertEqual(self.calls, [("Bearer member", "read_all_notifications", {})])
 
     def test_deadline_only_assignment_and_proposal_guard(self):
         url = f"/api/teams/{TEAM}/tasks"

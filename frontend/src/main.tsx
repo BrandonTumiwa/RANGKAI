@@ -109,6 +109,7 @@ function AccountProfile({
       <PersonalWorkspace
         key={session.user.id}
         token={token}
+        userId={session.user.id}
         theme={theme}
         onThemeChange={onThemeChange}
         displayName={profile.display_name}

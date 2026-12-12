@@ -54,6 +54,7 @@ class PersonalScheduleManagement(TestCase):
         self.enterContext(patch("main.datetime", FrozenClock))
         self.agenda = session(OTHER, 14, "12:00", "13:00")
         self.rpc_body = None
+        self.edit_body = None
 
     def data_api(self, method, url, *, params, headers, **kwargs):
         auth = headers["Authorization"]
@@ -72,6 +73,16 @@ class PersonalScheduleManagement(TestCase):
             return httpx.Response(200, json=sorted([*self.saved, self.agenda], key=lambda row: row["starts_at"]))
         if url.endswith("/rpc/save_personal_task_schedule"):
             return httpx.Response(409, json={"code": "PT409", "message": "slot_expired"})
+        if url.endswith("/rpc/rangkai_personal_edit_task"):
+            if not owner:
+                return httpx.Response(404, json={"code": "PT404", "message": "task_not_found"})
+            if self.saved:
+                return httpx.Response(409, json={"code": "PT409", "message": "task_already_scheduled"})
+            self.edit_body = kwargs["json"]
+            return httpx.Response(200, json=[{
+                "id": TASK, "completed": self.completed,
+                **{key.removeprefix("p_"): value for key, value in self.edit_body.items() if key != "p_task_id"},
+            }])
         self.assertTrue(url.endswith("/rpc/change_personal_task_session"))
         self.assertEqual(method, "POST")
         self.rpc_body = kwargs["json"]
@@ -155,6 +166,27 @@ class PersonalScheduleManagement(TestCase):
                              ("move", {"current": self.first, "replacement": self.second, "time_zone": ZONE})):
             response = self.client.post(f"{PATH}/schedule/{FIRST}/{action}", headers=OTHER_ACCOUNT, json=body)
             self.assertEqual(response.status_code, 404)
+
+    def test_edit_reuses_task_validation_and_preserves_status(self):
+        self.saved = []
+        self.completed = True
+        body = {"title": " Koreksi ", "duration_minutes": 90, "due_at": None, "session_count": 2, "priority": "high"}
+        for invalid in ({"duration_minutes": 0}, {"session_count": 0}, {"completed": False}, {"owner_id": OTHER}):
+            self.assertEqual(self.client.patch(PATH, headers=OWNER, json=body | invalid).status_code, 422)
+        self.assertEqual(self.client.patch(PATH, headers=OTHER_ACCOUNT, json=body).status_code, 404)
+        response = self.client.patch(PATH, headers=OWNER, json=body)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), body | {"title": "Koreksi", "id": TASK, "completed": True})
+        self.assertEqual(self.edit_body, {"p_task_id": TASK, "p_title": "Koreksi", "p_duration_minutes": 90,
+                                         "p_due_at": None, "p_session_count": 2, "p_priority": "high"})
+
+    def test_conflict_routes_an_open_edit_to_manage_schedule(self):
+        body = {"title": "Edit terlambat", "duration_minutes": 60, "session_count": 2, "priority": "medium"}
+        response = self.client.patch(PATH, headers=OWNER, json=body)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["code"], "task_already_scheduled")
+        self.assertIn("Kelola jadwal", response.json()["detail"]["message"])
+        self.assertIsNone(self.edit_body)
 
     def find_today(self, start="00:00", end="13:00", zone="Asia/Jakarta"):
         self.task_count = 1

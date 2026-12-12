@@ -121,8 +121,8 @@ function MemberFilter({ members, selected, onChange }: { members: Summary[]; sel
   </label>
 }
 
-export default function TeamWorkspace({ token, zone, active, taskLink }: {
-  token: string; zone: string; active: boolean; taskLink?: TeamTaskLink
+export default function TeamWorkspace({ token, userId, zone, active, taskLink, onClearTaskLink }: {
+  token: string; userId: string; zone: string; active: boolean; taskLink?: TeamTaskLink; onClearTaskLink: () => void
 }) {
   const [teams, setTeams] = useState<Summary[]>()
   const [selected, setSelected] = useState('')
@@ -143,7 +143,7 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
   const [assigning, setAssigning] = useState(false)
   const [needsCalendar, setNeedsCalendar] = useState(false)
   const [assignmentFormVersion, setAssignmentFormVersion] = useState(0)
-  const [assignmentError, setAssignmentError] = useState('')
+  const [assignmentErrors, setAssignmentErrors] = useState<Record<string, string>>({})
   const [createdTask, setCreatedTask] = useState<{ teamId: string; id: string; title: string }>()
   const [taskManagement, setTaskManagement] = useState<{ teamId: string; task: TeamTask; action: TaskAction }>()
   const [taskNotice, setTaskNotice] = useState<{ teamId: string; title: string; action: TaskAction }>()
@@ -156,6 +156,25 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
   const menuTrigger = useRef<HTMLElement>(null)
   const admissionTrigger = useRef<HTMLElement | null>(null)
   const completionNotice = useRef<HTMLParagraphElement>(null)
+  const noticeView = useRef(0)
+  const activeTeamKey = `rangkai.active-team.${userId}`
+  const assignmentError = assignmentErrors[selected] ?? ''
+  const setAssignmentError = (message: string) => setAssignmentErrors(previous => ({ ...previous, [selected]: message }))
+
+  useEffect(() => {
+    noticeView.current += 1
+    setCreatedTask(undefined)
+    setTaskNotice(undefined)
+    setCompletion(undefined)
+  }, [selected, tab])
+
+  useEffect(() => {
+    if (teams === undefined) return
+    try {
+      if (selected) localStorage.setItem(activeTeamKey, selected)
+      else localStorage.removeItem(activeTeamKey)
+    } catch { /* The current selection still works in this tab. */ }
+  }, [activeTeamKey, selected, teams])
 
   useEffect(() => {
     if (!active) return
@@ -180,10 +199,14 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
       if (controller.signal.aborted) return
       setTeams(items)
       setTeamsForLink(taskLink)
-      setSelected(current => items.some(item => item.id === current) ? current : items[0]?.id ?? '')
+      let remembered = ''
+      try { remembered = localStorage.getItem(activeTeamKey) ?? '' } catch { /* Use the available team list. */ }
+      const linked = taskLink !== openedLink.current ? taskLink?.teamId : undefined
+      setSelected(current => [linked, current, remembered].find(id => id && items.some(item => item.id === id))
+        ?? items[0]?.id ?? '')
     }).catch(error => { if (!controller.signal.aborted) setError(error.message) })
     return () => controller.abort()
-  }, [token, revision, active, taskLink])
+  }, [token, revision, active, taskLink, activeTeamKey])
 
   useEffect(() => {
     if (!active || !selected) return
@@ -417,6 +440,7 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
   function saveTaskManagement(text: TaskText | undefined, reportError: (message: string) => void) {
     if (!taskManagement || taskManagement.teamId !== selected) return Promise.resolve(false)
     const { task, action } = taskManagement
+    const viewAtStart = noticeView.current
     return act(async () => {
       try {
         if (action === 'cancel') {
@@ -434,18 +458,19 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
           : previous)
         setCreatedTask(previous => previous?.id === task.id ? undefined : previous)
       }
-      setTaskNotice({ teamId: selected, title: text?.title ?? task.title, action })
+      if (noticeView.current === viewAtStart) setTaskNotice({ teamId: selected, title: text?.title ?? task.title, action })
     }, reportError)
   }
 
   function setWorkStatus(task: TeamTask, status: WorkStatus, reportError: (message: string) => void) {
     const focused = document.activeElement
     const source = document.getElementById(`team-task-${task.id}`)?.contains(focused) ? focused : null
+    const viewAtStart = noticeView.current
     setCompletion(undefined)
     return act(async () => {
       await teamRequest(`/${selected}/tasks/${task.id}/status`, token, { status })
       updateTask(task.id, entry => ({ ...entry, work_status: status }))
-      if (status === 'done') setCompletion({ teamId: selected, title: task.title, source })
+      if (status === 'done' && noticeView.current === viewAtStart) setCompletion({ teamId: selected, title: task.title, source })
     }, reportError)
   }
 
@@ -463,6 +488,9 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
     const data = new FormData(event.currentTarget)
     void act(async () => {
       const result = await teamRequest<Team>(join ? '/join' : '', token, join ? { code: data.get('code') } : { name: data.get('name') })
+      const { id, name, role } = result
+      setTeams(items => [...(items ?? []).filter(item => item.id !== id), { id, name, role }])
+      onClearTaskLink()
       setSelected(result.id)
       setTeam(result)
       setTab('Ringkasan')
@@ -473,6 +501,7 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
   async function assign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (assignmentLock.current || busy) return
+    const viewAtStart = noticeView.current
     setAssignmentError('')
     const fields = new FormData(event.currentTarget)
     const due = formInstant(fields, 'due', zone)
@@ -518,7 +547,7 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
           : previous)
         setAssignmentFormVersion(version => version + 1)
         setNeedsCalendar(false)
-        setCreatedTask({ teamId: selected, id, title: task.title })
+        if (noticeView.current === viewAtStart) setCreatedTask({ teamId: selected, id, title: task.title })
       }, setAssignmentError)
     } finally {
       assignmentLock.current = false
@@ -577,7 +606,8 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
           {!!teams?.length && <label className="block min-w-0 text-sm font-semibold">Tim aktif
             <select className={`${inputClass} max-w-full sm:max-w-52`} value={selected} disabled={busy}
               onChange={event => {
-                setError(''); setAssignmentError(''); setNeedsCalendar(false); setCompletion(undefined); setCreatedTask(undefined); setTaskNotice(undefined)
+                setError(''); setNeedsCalendar(false)
+                onClearTaskLink()
                 setSelected(event.target.value)
               }}>
               {teams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -843,8 +873,13 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
           <p ref={assignmentNotice} role="status" tabIndex={-1} className="wrap-anywhere focus-visible:outline-2 focus-visible:outline-emerald-700">
             {createdTask?.teamId === selected && <><strong>Tugas dibuat.</strong> {createdTask.title}</>}
           </p>
-          {createdTask?.teamId === selected &&
-            <button type="button" className={secondaryButton} onClick={() => openTask(createdTask.id)}>Lihat tugas</button>}
+          {createdTask?.teamId === selected && <>
+            <button type="button" className={secondaryButton} onClick={() => openTask(createdTask.id)}>Lihat tugas</button>
+            <button type="button" className={secondaryButton} onClick={() => {
+              setCreatedTask(undefined)
+              document.getElementById('team-tab-Tugas')?.focus()
+            }}>Tutup pesan</button>
+          </>}
         </div>
         {current.role === 'leader' && current.members.length === 1 && <p className="text-sm text-slate-600">Bagikan kode tim agar anggota bisa bergabung dan menerima tugas.</p>}
         <h2 className="text-xl font-semibold">Tugas Tim</h2>
@@ -873,10 +908,17 @@ export default function TeamWorkspace({ token, zone, active, taskLink }: {
           className={completion?.teamId === selected ? 'rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 wrap-anywhere focus-visible:outline-2 focus-visible:outline-emerald-700' : 'sr-only'}>
           {completion?.teamId === selected && `${completion.title} ditandai Selesai.`}
         </p>
-        <p ref={managementNotice} tabIndex={-1} role="status"
-          className={taskNotice?.teamId === selected ? 'rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 wrap-anywhere focus-visible:outline-2 focus-visible:outline-emerald-700' : 'sr-only'}>
-          {taskNotice?.teamId === selected && `${taskNotice.title} ${taskNoticeLabels[taskNotice.action]}.`}
-        </p>
+        <div className={taskNotice?.teamId === selected ? 'flex flex-wrap items-center gap-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900' : 'sr-only'}>
+          <p ref={managementNotice} tabIndex={-1} role="status" className="wrap-anywhere focus-visible:outline-2 focus-visible:outline-emerald-700">
+            {taskNotice?.teamId === selected && `${taskNotice.title} ${taskNoticeLabels[taskNotice.action]}.`}
+          </p>
+          {taskNotice?.teamId === selected && taskNotice.action === 'cancel' && (
+            <button type="button" className={secondaryButton} onClick={() => {
+              setTaskNotice(undefined)
+              document.getElementById('team-tab-Tugas')?.focus()
+            }}>Tutup pesan</button>
+          )}
+        </div>
         {visibleTasks.length === 0 && <p className="text-sm text-slate-600">{current.tasks.length ? 'Tidak ada tugas untuk filter ini.' : 'Belum ada tugas yang dibagikan.'}</p>}
         <ul className="space-y-4">
           {visibleTasks.map(task => {

@@ -12,6 +12,7 @@ import type { ThemePreference } from './preferences'
 
 type WorkspaceProps = {
   token: string
+  userId: string
   displayName: string
   email: string | undefined
   passwordAccountId?: string
@@ -30,8 +31,10 @@ const views = [
   { id: 'asisten', label: 'Asisten AI' },
   { id: 'tim', label: 'Tim' },
   { id: 'pengaturan', label: 'Pengaturan' },
+  { id: 'bantuan', label: 'Bantuan' },
 ] as const
 const TeamWorkspace = lazy(() => import('./TeamWorkspace'))
+const HelpPage = lazy(() => import('./HelpPage'))
 
 function activeView() {
   const [path, query] = window.location.hash.slice(1).split('?')
@@ -53,6 +56,7 @@ function activeView() {
     : undefined
   return {
     view: views.find(item => path === item.id)?.id ?? 'hari-ini',
+    helpTopic: params.get('topik'),
     calendarDate: params.get('date'),
     newTask,
     prefill: newTask && title.length > 0 && title.length <= 200 && Number.isInteger(duration) &&
@@ -61,15 +65,15 @@ function activeView() {
       : undefined,
     taskId: params.get('task'),
     searchTask: params.get('aksi') === 'cari',
-    teamTaskLink: path === 'tim' && teamId && linkedTask && sourceId ? { teamId, taskId: linkedTask, sourceId } : undefined,
+    teamTaskLink: path === 'tim' && teamId && linkedTask ? { teamId, taskId: linkedTask, sourceId: sourceId ?? undefined } : undefined,
   }
 }
 
 export function PersonalWorkspace({
-  token, displayName, email, passwordAccountId, theme, onThemeChange, onProfileSaved, onSignOut, signingOut, signOutError,
+  token, userId, displayName, email, passwordAccountId, theme, onThemeChange, onProfileSaved, onSignOut, signingOut, signOutError,
 }: WorkspaceProps) {
   const [zone, setZone] = useState(preferredZone)
-  const [{ view, calendarDate, newTask, prefill, taskId, searchTask, teamTaskLink }, setView] = useState(activeView)
+  const [{ view, helpTopic, calendarDate, newTask, prefill, taskId, searchTask, teamTaskLink }, setView] = useState(activeView)
   const [teamVisited, setTeamVisited] = useState(() => view === 'tim')
 
   useEffect(() => {
@@ -140,12 +144,20 @@ export function PersonalWorkspace({
           {signOutError && <p role="alert" className="mb-4 text-sm text-rose-700">{signOutError}</p>}
           {view === 'pengaturan' && <Settings zone={zone} onZoneChange={changeZone} theme={theme} onThemeChange={onThemeChange}
             token={token} displayName={displayName} email={email} passwordAccountId={passwordAccountId} onProfileSaved={onProfileSaved} />}
+          {view === 'bantuan' && <Suspense fallback={<p role="status">Memuat bantuan…</p>}>
+            <HelpPage topic={helpTopic} />
+          </Suspense>}
           {view === 'kalender' && <PersonalCalendar key={String(calendarDate) + zone} token={token} zone={zone} initialDate={calendarDate} />}
           {view === 'tugas-personal' && <PersonalTasks key={JSON.stringify([newTask, prefill, taskId, searchTask, zone])}
             token={token} zone={zone} createOnOpen={newTask} initialPrefill={prefill} initialTask={taskId} searchOnOpen={searchTask} />}
           {teamVisited && <div hidden={view !== 'tim'}>
             <Suspense fallback={<p role="status">Memuat ruang Tim…</p>}>
-              <TeamWorkspace token={token} zone={zone} active={view === 'tim'} taskLink={teamTaskLink} />
+              <TeamWorkspace token={token} userId={userId} zone={zone} active={view === 'tim'} taskLink={teamTaskLink}
+                onClearTaskLink={() => {
+                  if (!teamTaskLink) return
+                  window.history.replaceState(window.history.state, '', '#tim')
+                  setView(activeView())
+                }} />
             </Suspense>
           </div>}
           <div className={view === 'hari-ini' ? 'grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(23rem,28rem)] xl:gap-6' : undefined}>

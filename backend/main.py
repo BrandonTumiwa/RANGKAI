@@ -53,7 +53,7 @@ SUPABASE_TIMEOUT = 8.0
 SUPABASE_FIRST_CONNECT_TIMEOUT = SUPABASE_TIMEOUT / 2
 SUPABASE_RETRY_DELAY = 0.15
 Table = Literal["profiles", "personal_tasks", "calendar_slots"]
-ScheduleRPC = Literal["rpc/save_personal_task_schedule", "rpc/change_personal_task_session"]
+ScheduleRPC = Literal["rpc/save_personal_task_schedule", "rpc/change_personal_task_session", "rpc/rangkai_personal_edit_task"]
 TeamRPC = Literal[
     "rpc/rangkai_team_list", "rpc/rangkai_team_detail", "rpc/rangkai_team_create", "rpc/rangkai_team_join",
     "rpc/rangkai_team_assign", "rpc/rangkai_team_propose", "rpc/rangkai_team_decide", "rpc/rangkai_team_note",
@@ -61,12 +61,14 @@ TeamRPC = Literal[
     "rpc/rangkai_team_edit_task", "rpc/rangkai_team_delete_task",
     "rpc/rangkai_team_cancel_task",
     "rpc/rangkai_team_request_deadline", "rpc/rangkai_team_decide_deadline",
-    "rpc/rangkai_team_notifications", "rpc/rangkai_team_read_notification", "rpc/rangkai_team_submit_once",
+    "rpc/rangkai_team_notifications", "rpc/rangkai_team_read_notification", "rpc/rangkai_team_read_all_notifications",
+    "rpc/rangkai_team_submit_once",
     "rpc/rangkai_team_impact", "rpc/rangkai_team_report", "rpc/rangkai_team_report_options",
 ]
 SupabaseResource = Table | ScheduleRPC | TeamRPC
 SAVE_SCHEDULE_RPC = "rpc/save_personal_task_schedule"
 CHANGE_SESSION_RPC = "rpc/change_personal_task_session"
+EDIT_PERSONAL_TASK_RPC = "rpc/rangkai_personal_edit_task"
 
 
 logger = logging.getLogger("uvicorn.error").getChild("rangkai")
@@ -128,6 +130,15 @@ class PersonalTaskInput(BaseModel):
 class PersonalTask(PersonalTaskInput):
     id: UUID
     completed: bool = False
+
+
+class PersonalTaskEditRPC(BaseModel):
+    p_task_id: UUID
+    p_title: str
+    p_duration_minutes: int
+    p_due_at: AwareDatetime | None
+    p_priority: Priority
+    p_session_count: int
 
 
 class PersonalTaskCompletion(BaseModel):
@@ -371,6 +382,14 @@ def request_supabase(
     if upstream.status_code == 403:
         labels = {"profiles": "profil", "personal_tasks": "tugas", "calendar_slots": "agenda"}
         raise HTTPException(403, f"Akses {labels.get(table, 'jadwal')} ditolak.")
+    if table == EDIT_PERSONAL_TASK_RPC and not upstream.is_success:
+        if error_code == "PT404":
+            raise HTTPException(404, "Tugas tidak ditemukan.")
+        if error_code == "PT409" and upstream_message == "task_already_scheduled":
+            raise HTTPException(409, {
+                "code": "task_already_scheduled",
+                "message": "Sesi sudah tersimpan untuk tugas ini. Buka Kelola jadwal untuk meninjau sesinya.",
+            })
     if table in (SAVE_SCHEDULE_RPC, CHANGE_SESSION_RPC) and not upstream.is_success:
         if error_code == "23P01":
             raise HTTPException(409, {
@@ -558,6 +577,19 @@ def get_personal_task(task_id: UUID, token: str) -> PersonalTask:
     if not tasks:
         raise HTTPException(404, "Tugas tidak ditemukan.")
     return single_row(tasks)
+
+
+@app.patch("/api/personal-tasks/{task_id}")
+def edit_personal_task(
+    task_id: UUID, data: PersonalTaskInput, token: Annotated[str, Depends(session_token)],
+) -> PersonalTask:
+    with supabase_stage("supabase.personal_task.edit"):
+        payload = PersonalTaskEditRPC(
+            p_task_id=task_id, p_title=data.title, p_duration_minutes=data.duration_minutes,
+            p_due_at=data.due_at, p_priority=data.priority, p_session_count=data.session_count,
+        )
+        upstream = request_supabase("POST", EDIT_PERSONAL_TASK_RPC, token, {}, payload)
+        return single_row(parse_rows(upstream, PersonalTask))
 
 
 @app.patch("/api/personal-tasks/{task_id}/completion")

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { inputClass, primaryButton, priorities, secondaryButton } from './personalStyles'
 import { TaskTimeSearch } from './TaskTimeSearch'
-import { calendarLink, formatDuration, formatInstant, formInstant, zoneLabel } from './personalTime'
+import { calendarLink, formatClock, formatDuration, formatInstant, formInstant, localDate, zoneLabel } from './personalTime'
 import { ScheduleResult, SessionTime } from './ScheduleResult'
 import type { ChangedSchedule, Slot } from './ScheduleResult'
 import type { Priority } from './personalStyles'
@@ -44,22 +44,32 @@ function TaskForm({
   token,
   zone,
   onCancel,
-  onCreated,
+  onSaved,
   prefill,
+  task,
+  onManageSchedule,
 }: {
   token: string
   zone: string
   onCancel: () => void
-  onCreated: (task: Task) => void
+  onSaved: (task: Task) => void
   prefill?: TaskPrefill
+  task?: Task
+  onManageSchedule: () => void
 }) {
   const [saving, setSaving] = useState(false)
-  const [severalDays, setSeveralDays] = useState(false)
+  const [severalDays, setSeveralDays] = useState((task?.session_count ?? 1) > 1)
   const [error, setError] = useState('')
+  const [scheduleChanged, setScheduleChanged] = useState(false)
+  const pending = useRef(false)
+  const duration = task?.duration_minutes ?? prefill?.duration ?? 0
+  const deadlineInstant = task?.due_at ? Date.parse(task.due_at) : null
+  const initialDeadline = deadlineInstant === null ? ''
+    : `${localDate(deadlineInstant, zone)}T${formatClock(deadlineInstant, zone)}`
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving) return
+    if (pending.current || scheduleChanged) return
 
     const fields = new FormData(event.currentTarget)
     const title = String(fields.get('title')).trim()
@@ -68,7 +78,9 @@ function TaskForm({
     const durationMinutes = hours * 60 + minutes
     const sessionCount = severalDays ? Number(fields.get('session_count')) : 1
     const hasDeadline = Boolean(fields.get('due_at'))
-    const dueAt = formInstant(fields, 'due_at', zone)
+    // Preserve the original instant if its displayed deadline was left as-is.
+    const deadlineUnchanged = !fields.has('due_at') || fields.get('due_at') === initialDeadline
+    const dueAt = task && deadlineUnchanged ? task.due_at : formInstant(fields, 'due_at', zone)
 
     if (!title || Array.from(title).length > 200) {
       setError('Judul harus berisi 1–200 karakter.')
@@ -88,10 +100,11 @@ function TaskForm({
     }
 
     setError('')
+    pending.current = true
     setSaving(true)
     try {
-      const response = await fetch(tasksUrl, {
-        method: 'POST',
+      const response = await fetch(task ? `${tasksUrl}/${task.id}` : tasksUrl, {
+        method: task ? 'PATCH' : 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title,
@@ -101,24 +114,34 @@ function TaskForm({
           priority: fields.get('priority'),
         }),
       })
-      if (!response.ok) throw new Error('Task creation failed')
-      const task: Task = await response.json()
-      onCreated(task)
+      if (!response.ok) {
+        if (task && response.status === 409) {
+          const failure = await response.json().catch(() => null)
+          if (failure?.detail?.code === 'task_already_scheduled') {
+            setError(failure.detail.message)
+            setScheduleChanged(true)
+            return
+          }
+        }
+        throw new Error('Task write failed')
+      }
+      onSaved(await response.json())
     } catch {
       setError('Tugas gagal disimpan. Silakan coba lagi.')
     } finally {
+      pending.current = false
       setSaving(false)
     }
   }
 
   return (
-    <section id="form-tambah-tugas" aria-labelledby="form-heading" className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 xl:order-2">
-      <h2 id="form-heading" className="text-base font-semibold">Tambah tugas</h2>
+    <section id={task ? 'form-edit-tugas' : 'form-tambah-tugas'} aria-labelledby="form-heading" className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 xl:order-2">
+      <h2 id="form-heading" className="text-base font-semibold">{task ? 'Edit tugas' : 'Tambah tugas'}</h2>
       {prefill?.slot && <p className="mt-2 text-sm text-slate-600">Usulan dari Asisten · <SessionTime slot={prefill.slot} zone={zone} /></p>}
       <form className="mt-5 space-y-4" onSubmit={save} aria-busy={saving}>
         <label className="block text-sm font-medium">
           Judul
-          <input name="title" required autoFocus maxLength={200} defaultValue={prefill?.title} className={inputClass} />
+          <input name="title" required autoFocus maxLength={200} defaultValue={task?.title ?? prefill?.title} className={inputClass} />
         </label>
         <label className="block text-sm font-medium">
           Pengerjaan
@@ -130,7 +153,8 @@ function TaskForm({
         {severalDays && (
           <label className="block text-sm font-medium">
             Jumlah hari
-            <input name="session_count" type="number" min={2} max={maxDuration} step={1} required className={inputClass} />
+            <input name="session_count" type="number" min={2} max={maxDuration} step={1} required
+              defaultValue={task && task.session_count > 1 ? task.session_count : undefined} className={inputClass} />
           </label>
         )}
         <fieldset>
@@ -138,29 +162,30 @@ function TaskForm({
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-sm text-slate-700">
               Jam
-              <input name="hours" type="number" min={0} max={Math.floor(maxDuration / 60)} step={1} defaultValue={Math.floor((prefill?.duration ?? 0) / 60)} required className={inputClass} />
+              <input name="hours" type="number" min={0} max={Math.floor(maxDuration / 60)} step={1} defaultValue={Math.floor(duration / 60)} required className={inputClass} />
             </label>
             <label className="block text-sm text-slate-700">
               Menit
-              <input name="minutes" type="number" min={0} max={59} step={1} defaultValue={(prefill?.duration ?? 0) % 60} required className={inputClass} />
+              <input name="minutes" type="number" min={0} max={59} step={1} defaultValue={duration % 60} required className={inputClass} />
             </label>
           </div>
         </fieldset>
         <Suspense fallback={<p role="status" className="text-sm text-slate-600">Memuat pemilih deadline…</p>}>
-          <DateTimeField name="due_at" label={`Deadline (opsional, ${zoneLabel(zone)})`} zone={zone} />
+          <DateTimeField name="due_at" label={`Deadline (opsional, ${zoneLabel(zone)})`} zone={zone} initialValue={initialDeadline} />
         </Suspense>
         <label className="block text-sm font-medium">
           Prioritas
-          <select name="priority" defaultValue={prefill?.priority ?? 'medium'} className={inputClass}>
+          <select name="priority" defaultValue={task?.priority ?? prefill?.priority ?? 'medium'} className={inputClass}>
             {Object.entries(priorities).map(([value, info]) => <option key={value} value={value}>{info.label}</option>)}
           </select>
         </label>
         {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-2">
           <button type="button" onClick={onCancel} disabled={saving} className={secondaryButton}>Batal</button>
-          <button type="submit" disabled={saving} className={primaryButton}>
-            {saving ? 'Menyimpan…' : 'Simpan tugas'}
-          </button>
+          {scheduleChanged ? <button type="button" onClick={onManageSchedule} className={primaryButton}>Kelola jadwal</button> :
+            <button type="submit" disabled={saving} className={primaryButton}>
+              {saving ? 'Menyimpan…' : task ? 'Simpan perubahan' : 'Simpan tugas'}
+            </button>}
         </div>
       </form>
     </section>
@@ -175,6 +200,7 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
   const [loadFailed, setLoadFailed] = useState(false)
   const [reload, setReload] = useState(0)
   const [formOpen, setFormOpen] = useState(createOnOpen)
+  const [editing, setEditing] = useState<Task>()
   const [prefill, setPrefill] = useState(initialPrefill)
   const [panel, setPanel] = useState<TaskPanel | undefined>(() =>
     initialTask && searchOnOpen ? { taskId: initialTask, kind: 'search' } : undefined)
@@ -224,12 +250,18 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
   }, [token, reload])
 
   function closeForm() {
+    const editId = editing?.id
     setFormOpen(false)
+    setEditing(undefined)
     setPrefill(undefined)
-    addButton.current?.focus()
+    requestAnimationFrame(() => {
+      const editButton = editId ? document.getElementById(`edit-tugas-${editId}`) : null
+      if (editButton && !(editButton as HTMLButtonElement).disabled) editButton.focus()
+      else addButton.current?.focus()
+    })
   }
 
-  function addTask(task: Task) {
+  function saveTask(task: Task) {
     loadRequest.current?.abort()
     setTasks(current =>
       [...(current ?? []).filter(existing => existing.id !== task.id), task].sort((first, second) =>
@@ -241,7 +273,9 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
     setLoadFailed(false)
     setReload(current => current + 1)
     closeForm()
-    if (prefill?.slot) {
+    if (editing) {
+      setPanel(current => current?.taskId === task.id ? undefined : current)
+    } else if (prefill?.slot) {
       window.history.replaceState(window.history.state, '', '#tugas-personal')
       setPanel({ taskId: task.id, kind: 'proposal', slot: prefill.slot })
     }
@@ -293,7 +327,8 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
         ref={addButton}
         type="button"
         aria-expanded={formOpen}
-        aria-controls={formOpen ? 'form-tambah-tugas' : undefined}
+        aria-controls={formOpen ? (editing ? 'form-edit-tugas' : 'form-tambah-tugas') : undefined}
+        disabled={formOpen}
         onClick={() => setFormOpen(true)}
         className={primaryButton}
       >
@@ -303,7 +338,13 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
     </div>
 
     <div className={formOpen ? 'grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]' : ''}>
-      {formOpen && <TaskForm token={token} zone={zone} prefill={prefill} onCancel={closeForm} onCreated={addTask} />}
+      {formOpen && <TaskForm key={editing?.id ?? 'create'} token={token} zone={zone} prefill={prefill} task={editing}
+        onCancel={closeForm} onSaved={saveTask} onManageSchedule={() => {
+          if (!editing) return
+          closeForm()
+          setPanel({ taskId: editing.id, kind: 'schedule' })
+          setReload(current => current + 1)
+        }} />}
       <section aria-labelledby="list-heading" className="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 sm:px-6">
           <h2 id="list-heading" className="text-base font-semibold">Daftar tugas</h2>
@@ -413,6 +454,10 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
                         Kelola jadwal
                       </button>}
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {savedCount === 0 && <button type="button" id={`edit-tugas-${task.id}`}
+                          aria-label={`Edit tugas ${task.title}`} disabled={formOpen || savingProposal}
+                          onClick={() => { setEditing(task); setFormOpen(true) }}
+                          className="rounded-sm py-0.5 text-xs font-semibold text-indigo-800 underline underline-offset-2 disabled:opacity-60">Edit tugas</button>}
                         {task.first_scheduled_at && <a href={calendarLink(task.first_scheduled_at, zone)} className="rounded-sm py-0.5 text-xs font-semibold text-indigo-800 underline underline-offset-2">Lihat di Kalender</a>}
                         <button type="button" disabled={Boolean(savingStatus) || savingProposal} onClick={() => void changeCompletion(task)} className="rounded-sm py-0.5 text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-indigo-800 disabled:opacity-60">
                           {savingStatus === task.id ? 'Menyimpan…' : task.completed ? 'Aktifkan kembali' : 'Tandai selesai'}

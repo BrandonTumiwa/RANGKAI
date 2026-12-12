@@ -3,26 +3,35 @@ import { formatInstant, zoneLabel } from './personalTime'
 import { secondaryButton } from './personalStyles'
 import { teamRequest } from './teamRequest'
 
-type Kind = 'schedule' | 'replacement' | 'deadline'
-type Status = 'pending' | 'approved' | 'rejected' | 'conflict' | 'cancelled' | 'closed'
+type DecisionKind = 'schedule' | 'replacement' | 'deadline'
+type DecisionStatus = 'pending' | 'approved' | 'rejected' | 'conflict' | 'cancelled' | 'closed'
 type Notification = {
   id: string; team_id: string; team_name: string; task_id: string; task_title: string
-  source_id: string; kind: Kind; status: Status; created_at: string; read_at: string | null
-}
+  source_id: string; created_at: string; read_at: string | null
+} & ({ kind: DecisionKind; status: DecisionStatus }
+  | { kind: 'assignment'; status: 'assigned' } | { kind: 'task_cancelled'; status: 'cancelled' })
 type Inbox = { unread_count: number; items: Notification[] }
 
-export type TeamTaskLink = { teamId: string; taskId: string; sourceId: string }
+export type TeamTaskLink = { teamId: string; taskId: string; sourceId?: string }
 
-const kindLabels: Record<Kind, string> = {
+const kindLabels: Record<DecisionKind, string> = {
   schedule: 'Usulan jadwal sesi', replacement: 'Usulan jadwal pengganti', deadline: 'Permintaan perpanjangan deadline',
 }
-const statusLabels: Record<Status, string> = {
+const statusLabels: Record<DecisionStatus, string> = {
   pending: 'menunggu tinjauan', approved: 'disetujui', rejected: 'ditolak',
   conflict: 'bentrok', cancelled: 'dibatalkan', closed: 'ditutup',
 }
 
 function taskLink(item: Notification) {
-  return '#tim?' + new URLSearchParams({ tim: item.team_id, tugas: item.task_id, usulan: item.source_id })
+  const params = new URLSearchParams({ tim: item.team_id, tugas: item.task_id })
+  if (item.kind !== 'assignment' && item.kind !== 'task_cancelled') params.set('usulan', item.source_id)
+  return '#tim?' + params
+}
+
+function notificationLabel(item: Notification) {
+  if (item.kind === 'assignment') return 'Anda mendapat tugas baru'
+  if (item.kind === 'task_cancelled') return 'Tugas dibatalkan'
+  return `${kindLabels[item.kind]} ${statusLabels[item.status]}`
 }
 
 export function TeamNotifications({ token, zone, onRepeatLink }: { token: string; zone: string; onRepeatLink: () => void }) {
@@ -90,6 +99,27 @@ export function TeamNotifications({ token, zone, onRepeatLink }: { token: string
     }
   }
 
+  async function markAllRead() {
+    if (marking.current || !inbox?.unread_count) return
+    const request = new AbortController()
+    marking.current = request
+    setPendingRead('all')
+    setReadError('')
+    try {
+      const updated = await teamRequest<Inbox>('/notifications/read-all', token, {}, request.signal)
+      if (request.signal.aborted) return
+      loading.current?.abort()
+      setInbox(updated)
+      setLoadFailed(false)
+      dialog.current?.querySelector<HTMLElement>('[role="status"]')?.focus()
+    } catch {
+      if (!request.signal.aborted) setReadError('Gagal menandai semua notifikasi. Coba lagi.')
+    } finally {
+      if (marking.current === request) marking.current = null
+      if (!request.signal.aborted) setPendingRead(undefined)
+    }
+  }
+
   return <>
     <button
       type="button"
@@ -125,7 +155,14 @@ export function TeamNotifications({ token, zone, onRepeatLink }: { token: string
         <h2 id="team-inbox-heading" className="text-xl font-semibold">Notifikasi Tim</h2>
         <button type="button" className={secondaryButton} onClick={() => dialog.current?.close()}>Tutup</button>
       </div>
-      {inbox && <p role="status" className="mt-1 text-sm text-slate-700">{inbox.unread_count} belum dibaca</p>}
+      {inbox && <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <p role="status" tabIndex={-1} className="text-sm text-slate-700">{inbox.unread_count} belum dibaca</p>
+        {inbox.unread_count > 0 && (
+          <button type="button" disabled={Boolean(pendingRead)} className={secondaryButton} onClick={() => void markAllRead()}>
+            {pendingRead === 'all' ? 'Menandai…' : 'Tandai semua dibaca'}
+          </button>
+        )}
+      </div>}
       {loadFailed && <div className="mt-3 flex flex-wrap items-center gap-2">
         <p role="alert" className="text-sm text-rose-800">Notifikasi gagal dimuat.</p>
         <button type="button" className={secondaryButton} onClick={() => void refresh()}>Coba lagi</button>
@@ -136,7 +173,7 @@ export function TeamNotifications({ token, zone, onRepeatLink }: { token: string
       {!!inbox?.items.length && <ul className="mt-3 space-y-2">
         {inbox.items.map(item => <li key={item.id} className={`rounded-lg border p-3 text-sm ${item.read_at ? 'border-slate-200' : 'border-indigo-200 bg-indigo-50'}`}>
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-semibold">{kindLabels[item.kind]} {statusLabels[item.status]}</p>
+            <p className="font-semibold">{notificationLabel(item)}</p>
             {!item.read_at && <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">Belum dibaca</span>}
           </div>
           <p className="mt-1 wrap-anywhere">{item.task_title} · {item.team_name}</p>

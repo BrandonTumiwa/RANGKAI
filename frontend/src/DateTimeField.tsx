@@ -28,14 +28,14 @@ function TimeList({ label, options, value, onPick }: { label: string; options: s
   )
 }
 
-export default function DateTimeField({ name, label, zone, onValueChange }: {
-  name: string; label: string; zone: string; onValueChange?: () => void
+export default function DateTimeField({ name, label, zone, onValueChange, initialValue = '' }: {
+  name: string; label: string; zone: string; onValueChange?: () => void; initialValue?: string
 }) {
   const id = useId()
   const button = useRef<HTMLButtonElement>(null)
   const popup = useRef<HTMLDivElement>(null)
   const today = localDate(Date.now(), zone)
-  const [value, setValue] = useState('')
+  const [value, setValue] = useState(initialValue)
   const [date, setDate] = useState(today)
   const [cursor, setCursor] = useState(today)
   const [hour, setHour] = useState('00')

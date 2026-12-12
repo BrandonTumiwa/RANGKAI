@@ -146,8 +146,8 @@ class TeamNotification(BaseModel):
     task_id: UUID
     task_title: str
     source_id: UUID
-    kind: Literal["schedule", "replacement", "deadline"]
-    status: Literal["pending", "approved", "rejected", "conflict", "cancelled", "closed"]
+    kind: Literal["schedule", "replacement", "deadline", "assignment", "task_cancelled"]
+    status: Literal["pending", "approved", "rejected", "conflict", "cancelled", "closed", "assigned"]
     created_at: AwareDatetime
     read_at: AwareDatetime | None
 
@@ -208,6 +208,10 @@ def team_router(session_token, request_supabase):
     @router.post("/notifications/{notification_id}/read")
     def read_notification(notification_id: UUID, token: Token) -> AwareDatetime:
         return rpc("read_notification", token, p_notification=notification_id)
+
+    @router.post("/notifications/read-all")
+    def read_all_notifications(token: Token) -> TeamInbox:
+        return rpc("read_all_notifications", token)
 
     @router.get("/{team_id}")
     def read(team_id: UUID, token: Token) -> TeamDetail:
