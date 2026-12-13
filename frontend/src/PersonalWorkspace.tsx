@@ -8,6 +8,7 @@ import { priorities, secondaryButton } from './personalStyles'
 import type { Priority } from './personalStyles'
 import { preferredZone, rememberZone } from './personalTime'
 import { Settings } from './Settings'
+import { RangkaiMark } from './RangkaiMark'
 import type { ThemePreference } from './preferences'
 
 type WorkspaceProps = {
@@ -96,7 +97,7 @@ export function PersonalWorkspace({
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-7">
           <a href="#hari-ini" className="flex items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
-            <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-bold text-white shadow-xs">R</span>
+            <RangkaiMark />
             <span className="text-lg font-bold tracking-tight text-slate-950">Rangkai</span>
           </a>
           <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">

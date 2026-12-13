@@ -1,4 +1,4 @@
-"""Run the Personal edit race against a disposable native PostgreSQL cluster."""
+"""Check Personal task edit and deletion locks in a disposable PostgreSQL cluster."""
 
 import os
 from pathlib import Path
@@ -71,7 +71,10 @@ def run_regression(bin_dir: Path, work: Path) -> None:
                     holder.stdin.flush()
                     assert holder.wait(timeout=10) == 0
                     _, error = waiter.communicate(timeout=15)
-                    assert waiter.returncode != 0 and expected_code in error, error
+                    if expected_code is None:
+                        assert waiter.returncode == 0, error
+                    else:
+                        assert waiter.returncode != 0 and expected_code in error, error
                 finally:
                     for process in (holder, waiter):
                         if process.poll() is None:
@@ -116,6 +119,64 @@ def run_regression(bin_dir: Path, work: Path) -> None:
         assert query(f"select t.title || ':' || count(s.id) from public.personal_tasks t left join public.calendar_slots s"
                      f" on s.personal_task_id = t.id where t.id = '{TASK}' group by t.title;") == "Edited:0"
         print("PASS authenticated two-connection races: save-first rejects edit, edit-first rejects stale slot")
+
+        delete = f"delete from public.personal_tasks where id = '{TASK}' returning id;"
+
+        def as_owner(statement):
+            return query(f"begin; {as_account(OWNER)} {statement} commit;").splitlines()[-1]
+
+        def assert_deleted():
+            assert query(f"select count(*) from public.personal_tasks where id = '{TASK}';") == "0"
+            assert query(f"select count(*) from public.calendar_slots where personal_task_id = '{TASK}';") == "0"
+
+        reset()
+        assert as_owner(delete) == TASK
+        assert_deleted()
+        reset()
+        race(delete, save, "PT404")
+        assert_deleted()
+        reset()
+        race(save, delete, None)
+        assert_deleted()
+        print("PASS authenticated races: delete-first rejects save, save-first cascades its new session")
+
+        reset()
+        query(f"""
+            update public.personal_tasks set session_count = 2 where id = '{TASK}';
+            insert into public.personal_tasks(id, owner_id, title, duration_minutes)
+            values ('{OTHER}', '{OWNER}', 'Other personal task', 60);
+            insert into public.calendar_slots(owner_id, kind, personal_task_id, title, starts_at, ends_at)
+            values
+                ('{OWNER}', 'personal_task', '{TASK}', 'Original', current_date + 7 + time '08:00', current_date + 7 + time '09:00'),
+                ('{OWNER}', 'personal_task', '{TASK}', 'Original', current_date + 8 + time '08:00', current_date + 8 + time '09:00'),
+                ('{OWNER}', 'personal_task', '{OTHER}', 'Other personal task', current_date + 7 + time '10:00', current_date + 7 + time '11:00');
+            insert into public.calendar_slots(owner_id, title, starts_at, ends_at)
+            values ('{OWNER}', 'Fixed agenda', current_date + 7 + time '12:00', current_date + 7 + time '13:00');
+            with team as (insert into public.teams(name) values ('Fixture') returning id),
+            member as (
+                insert into public.team_members(team_id, user_id, role)
+                select id, '{OWNER}', 'member' from team returning team_id, user_id
+            ),
+            task as (
+                insert into public.team_tasks(team_id, assignee_id, title, duration_minutes, due_at, priority)
+                select team_id, user_id, 'Team session', 60, current_date + 10, 'medium' from member returning id
+            )
+            insert into public.calendar_slots(owner_id, kind, team_task_id, title, starts_at, ends_at)
+            select '{OWNER}', 'team_task', id, 'Team session', current_date + 7 + time '14:00', current_date + 7 + time '15:00' from task;
+            update public.personal_tasks set completed = true where id = '{TASK}';
+        """)
+        # Other users see no affected row. A rolled-back delete restores both the parent and its slots.
+        denied = query(f"begin; {as_account(OTHER)} {delete} commit;")
+        assert TASK not in denied.splitlines(), denied
+        query(f"begin; {as_account(OWNER)} {delete} rollback;")
+        assert query(f"select count(*) from public.calendar_slots where personal_task_id = '{TASK}';") == "2"
+        assert as_owner(delete) == TASK
+        assert_deleted()
+        assert query("select title from public.calendar_slots order by title;").splitlines() == [
+            "Fixed agenda", "Other personal task", "Team session",
+        ]
+        assert query(f"select title from public.personal_tasks where id = '{OTHER}';") == "Other personal task"
+        print("PASS authenticated deletion scope, rollback, isolation and completed task with two sessions")
     finally:
         run("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
 

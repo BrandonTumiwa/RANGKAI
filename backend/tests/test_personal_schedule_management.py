@@ -55,16 +55,29 @@ class PersonalScheduleManagement(TestCase):
         self.agenda = session(OTHER, 14, "12:00", "13:00")
         self.rpc_body = None
         self.edit_body = None
+        self.task_deleted = False
 
     def data_api(self, method, url, *, params, headers, **kwargs):
         auth = headers["Authorization"]
         self.assertIn(auth, (OWNER["Authorization"], OTHER_ACCOUNT["Authorization"]))
         owner = auth == OWNER["Authorization"]
         if url.endswith("/personal_tasks"):
+            if method == "DELETE":
+                self.assertEqual(params["id"], f"eq.{TASK}")
+                self.assertEqual(headers["Prefer"], "return=representation")
+                self.assertIsNone(kwargs.get("json"))
+                if not owner or self.task_deleted:
+                    return httpx.Response(200, json=[])
+                self.task_deleted = True
+                self.saved.clear()
+                return httpx.Response(200, json=[{
+                    "id": TASK, "title": "Tugas uji", "duration_minutes": 60, "due_at": self.deadline,
+                    "session_count": self.task_count, "priority": "medium", "completed": self.completed,
+                }])
             return httpx.Response(200, json=[{
                 "id": TASK, "title": "Tugas uji", "duration_minutes": 60, "due_at": self.deadline,
                 "session_count": self.task_count, "priority": "medium", "completed": self.completed,
-            }] if owner else [])
+            }] if owner and not self.task_deleted else [])
         if url.endswith("/calendar_slots"):
             if not owner:
                 return httpx.Response(200, json=[])
@@ -98,6 +111,22 @@ class PersonalScheduleManagement(TestCase):
     def propose(self, bounds, *, headers=OWNER, current=None):
         return self.client.post(f"{PATH}/schedule/{FIRST}/slot-suggestion", headers=headers,
                                 json={"current": current or self.first, "window": bounds})
+
+    def test_owner_removes_task_and_list_updates_while_other_account_sees_no_match(self):
+        self.assertEqual(self.client.delete(PATH, headers=OTHER_ACCOUNT).status_code, 404)
+        self.assertEqual(len(self.saved), 2)
+        response = self.client.delete(PATH, headers=OWNER)
+        self.assertEqual((response.status_code, response.content), (204, b""))
+        self.assertEqual(self.client.get("/api/personal-tasks", headers=OWNER).json(), [])
+        self.assertEqual(self.client.delete(PATH, headers=OWNER).status_code, 404)
+        self.assertEqual(self.saved, [])
+
+    def test_delete_transport_failure_is_reported_and_not_retried(self):
+        with patch("main.send_upstream", side_effect=httpx.ConnectError("fixture")) as upstream:
+            self.assertEqual(self.client.delete(PATH, headers=OWNER).status_code, 502)
+        upstream.assert_awaited_once()
+        self.assertFalse(self.task_deleted)
+        self.assertEqual(len(self.saved), 2)
 
     def test_move_search_only_ignores_the_selected_session(self):
         response = self.propose(window(14, 14, "10:15", "12:00"))

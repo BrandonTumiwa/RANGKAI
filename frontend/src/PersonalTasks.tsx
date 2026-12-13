@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { inputClass, primaryButton, priorities, secondaryButton } from './personalStyles'
 import { TaskTimeSearch } from './TaskTimeSearch'
+import { DeletePersonalTaskDialog, PersonalTaskDeleteMenu } from './PersonalTaskDeletion'
 import { calendarLink, formatClock, formatDuration, formatInstant, formInstant, localDate, zoneLabel } from './personalTime'
 import { ScheduleResult, SessionTime } from './ScheduleResult'
 import type { ChangedSchedule, Slot } from './ScheduleResult'
@@ -207,6 +208,8 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
   const [savingStatus, setSavingStatus] = useState<string>()
   const [savingProposal, setSavingProposal] = useState(false)
   const [statusError, setStatusError] = useState<{ taskId: string; message: string }>()
+  const [deleting, setDeleting] = useState<Task>()
+  const [deleteNotice, setDeleteNotice] = useState('')
   const addButton = useRef<HTMLButtonElement>(null)
   const loadRequest = useRef<AbortController>(null)
   const initialRow = useRef<HTMLLIElement>(null)
@@ -319,6 +322,16 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
     }
   }
 
+  function removeTask(task: Task) {
+    loadRequest.current?.abort()
+    setTasks(current => current?.filter(entry => entry.id !== task.id))
+    setPanel(current => current?.taskId === task.id ? undefined : current)
+    setDeleting(undefined)
+    setDeleteNotice(`${task.title} berhasil dihapus.`)
+    setReload(current => current + 1)
+    addButton.current?.focus()
+  }
+
   return (
     <>
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
@@ -337,6 +350,10 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
       </button>
     </div>
 
+    {deleteNotice && <p role="status" className="mb-4 text-sm font-semibold wrap-anywhere text-emerald-800">{deleteNotice}</p>}
+    {deleting && <DeletePersonalTaskDialog title={deleting.title} savedCount={deleting.scheduled_sessions ?? 0}
+      url={`${tasksUrl}/${deleting.id}`} token={token} onCancel={() => setDeleting(undefined)}
+      onDeleted={() => removeTask(deleting)} />}
     <div className={formOpen ? 'grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]' : ''}>
       {formOpen && <TaskForm key={editing?.id ?? 'create'} token={token} zone={zone} prefill={prefill} task={editing}
         onCancel={closeForm} onSaved={saveTask} onManageSchedule={() => {
@@ -405,7 +422,11 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
                 >
                   <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-5 py-4 text-sm md:items-center ${taskColumns}`}>
                     <div className="col-span-2 min-w-0 md:col-span-1">
-                      <p className="font-semibold wrap-anywhere text-slate-950">{task.title}</p>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 font-semibold wrap-anywhere text-slate-950">{task.title}</p>
+                        <PersonalTaskDeleteMenu title={task.title} disabled={formOpen || savingProposal || savingStatus === task.id}
+                          onSelect={() => { setDeleteNotice(''); setDeleting(task) }} />
+                      </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                         {task.completed ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900">

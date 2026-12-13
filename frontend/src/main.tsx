@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PersonalWorkspace } from './PersonalWorkspace'
+import { RangkaiMark } from './RangkaiMark'
+import { SignUpForm } from './SignUpForm'
 import { useThemePreference } from './preferences'
 import type { ThemePreference } from './preferences'
 import { inputClass, primaryButton } from './personalStyles'
@@ -19,6 +21,26 @@ function AccountCard({ children }: { children: ReactNode }) {
       <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl sm:p-9">
         <h1 className="text-4xl font-semibold tracking-tight">Rangkai</h1>
         {children}
+      </section>
+    </main>
+  )
+}
+
+function SignInCard({ children }: { children: ReactNode }) {
+  return (
+    <main className="rangkai-workspace grid min-h-svh place-items-center bg-slate-50 bg-[radial-gradient(ellipse_at_top,var(--color-violet-100),transparent_60%)] px-4 py-6 text-slate-900 sm:px-7 sm:py-10">
+      <section aria-labelledby="sign-in-brand" className="grid w-full max-w-[51rem] overflow-hidden rounded-3xl border border-violet-200/75 bg-white shadow-xl shadow-violet-900/10 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]">
+        <header className="relative isolate flex min-w-0 flex-col justify-center overflow-hidden border-b border-violet-200/70 bg-gradient-to-br from-violet-100 via-violet-50 to-indigo-50 px-6 py-6 sm:border-r sm:border-b-0 sm:p-10">
+          <div aria-hidden="true" className="pointer-events-none absolute -top-20 -right-20 -z-10 size-64 rounded-full border border-violet-300/65 bg-violet-200/35 shadow-[0_0_0_1.6rem] shadow-violet-200/25 sm:-top-24 sm:-right-24 sm:size-80" />
+          <h1 id="sign-in-brand" className="flex items-center gap-3 text-xl font-bold tracking-tight text-slate-950">
+            <RangkaiMark />
+            Rangkai
+          </h1>
+          <p className="mt-4 max-w-[16ch] text-2xl leading-tight font-semibold tracking-tight text-violet-950 sm:mt-7 sm:text-4xl sm:leading-tight">
+            Atur tugas dan jadwalmu, sendiri atau bersama tim
+          </p>
+        </header>
+        <div className="min-w-0 p-6 sm:p-10">{children}</div>
       </section>
     </main>
   )
@@ -173,12 +195,14 @@ function App() {
   const [session, setSession] = useState<Session | null>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [registering, setRegistering] = useState(false)
 
   useEffect(() => {
     if (!supabase) return
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
+      if (nextSession) setRegistering(false)
     })
 
     return () => subscription.unsubscribe()
@@ -237,17 +261,21 @@ function App() {
     )
   }
 
+  if (registering && session === null && supabase) {
+    return <SignInCard><SignUpForm onBack={() => setRegistering(false)} /></SignInCard>
+  }
+
   return (
-    <AccountCard>
+    <SignInCard>
+      <h2 id="sign-in-title" className="text-xl font-semibold tracking-tight text-slate-950">Masuk</h2>
       {!supabase ? (
-        <p role="alert" className="mt-4 text-sm text-amber-900">
+        <p role="alert" className="mt-4 text-sm break-words text-amber-900">
           Lengkapi URL dan publishable key Supabase di frontend/.env.local.
         </p>
       ) : session === undefined ? (
         <p role="status" className="mt-4 text-sm text-slate-600">Memeriksa sesi…</p>
       ) : (
-        <form className="mt-7 space-y-5" onSubmit={signIn} aria-busy={pending}>
-          <h2 className="text-lg font-semibold">Masuk</h2>
+        <form className="mt-5 space-y-4 sm:mt-6 sm:space-y-5" onSubmit={signIn} aria-busy={pending} aria-labelledby="sign-in-title">
           <label className="block text-sm font-medium">
             Email
             <input name="email" type="email" autoComplete="username" required className={inputClass} />
@@ -262,7 +290,14 @@ function App() {
         </form>
       )}
       {error && <p role="alert" className="mt-4 text-sm text-rose-700">{error}</p>}
-    </AccountCard>
+      {supabase && session === null && (
+        <p className="mt-5 text-sm text-slate-700">
+          Belum punya akun?{' '}
+          <button type="button" disabled={pending} onClick={() => { setError(''); setRegistering(true) }}
+            className="rounded-sm font-semibold text-indigo-800 underline underline-offset-4 disabled:opacity-60">Daftar</button>
+        </p>
+      )}
+    </SignInCard>
   )
 }
 

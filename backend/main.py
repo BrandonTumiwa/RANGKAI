@@ -271,7 +271,7 @@ async def session_token(
 
 
 async def send_supabase(
-    method: Literal["GET", "POST", "PATCH"], url: str, params: dict[str, str | int],
+    method: Literal["GET", "POST", "PATCH", "DELETE"], url: str, params: dict[str, str | int],
     headers: dict[str, str], data: BaseModel | None, stage: str,
 ) -> httpx.Response:
     timeout = httpx.Timeout(SUPABASE_TIMEOUT)
@@ -601,6 +601,20 @@ def set_personal_task_completion(
     if not tasks:
         raise HTTPException(404, "Tugas tidak ditemukan.")
     return single_row(tasks)
+
+
+@app.delete("/api/personal-tasks/{task_id}", status_code=204)
+def delete_personal_task(
+    task_id: UUID, token: Annotated[str, Depends(session_token)],
+) -> None:
+    # DELETE locks the same task row as schedule mutations. The foreign key
+    # removes linked Personal sessions in the same transaction, under owner RLS.
+    upstream = request_supabase("DELETE", "personal_tasks", token, {"select": TASK_FIELDS, "id": f"eq.{task_id}"},
+                                prefer="return=representation")
+    tasks = parse_rows(upstream, PersonalTask)
+    if not tasks:
+        raise HTTPException(404, "Tugas tidak ditemukan. Tutup dialog dan buka kembali daftar tugas.")
+    single_row(tasks)
 
 
 def search_schedule(

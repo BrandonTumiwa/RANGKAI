@@ -103,7 +103,8 @@ export default function HelpPage({ topic }: { topic: string | null }) {
               <>Di <strong>Tim</strong>, buka tab <strong>Jadwal</strong> untuk membedakan <strong>Deadline</strong> dan <strong>Sesi disetujui</strong>.</>,
             ]} result="Kuliah 09:00–11:00 mengisi waktu saat mencari slot. Deadline 17:00 menunjukkan batas akhir tugas dan jam itu tetap tersedia jika tidak ada sesi atau agenda lain yang mengisinya." />
             <Guide title="Koreksi agenda tetap" when="Ubah Agenda tetap jika jam yang sudah pasti bergeser. Untuk pekerjaan yang masih perlu dicari jamnya, catat sebagai Tugas Personal." steps={[
-              <>Pada kartu <strong>Agenda tetap</strong> milikmu, pilih <strong>Edit agenda</strong>, koreksi judul atau jam, lalu pilih <strong>Simpan agenda</strong>.</>,
+              <>Di header <strong>Kalender Personal</strong>, pilih <strong>Kelola agenda</strong> untuk membuka daftar agenda tetap pada pekan yang ditampilkan.</>,
+              <>Pada agenda yang ingin dikoreksi, pilih <strong>Edit agenda</strong>, ubah judul atau jam, lalu pilih <strong>Simpan agenda</strong>.</>,
               <>Jika agenda batal, pilih <strong>Hapus agenda</strong>. Periksa judul dan jamnya, lalu konfirmasi dengan <strong>Hapus agenda</strong> atau pilih <strong>Batal</strong>.</>,
             ]} result="Jika jam baru bentrok, agenda tetap berlaku di jam lama. Setelah penghapusan berhasil, jam itu tersedia lagi untuk dicari." />
           </HelpSection>

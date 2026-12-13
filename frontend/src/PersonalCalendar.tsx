@@ -103,6 +103,7 @@ function AgendaForm({
     <section id="form-agenda" aria-labelledby="agenda-form-heading" className="mb-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <h2 id="agenda-form-heading" className="text-base font-semibold">{agenda ? 'Edit agenda' : 'Tambah agenda tetap'}</h2>
       {!agenda && <p className="mt-1 text-sm text-slate-700">Contohnya, kuliah 09:00–11:00. Jam itu langsung terisi saat agenda disimpan. Untuk pekerjaan yang masih perlu dicari jamnya, buat Tugas Personal.</p>}
+      <Suspense fallback={<p role="status" className="mt-4 text-sm text-slate-600">Memuat pemilih tanggal dan jam…</p>}>
       <form className="mt-4 space-y-4" onSubmit={save} aria-busy={saving}>
         <fieldset disabled={saving} className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <legend className="sr-only">Rincian agenda</legend>
@@ -110,10 +111,8 @@ function AgendaForm({
             Judul
             <input name="title" required maxLength={200} autoFocus defaultValue={agenda?.title} className={inputClass} />
           </label>
-          <Suspense fallback={<p role="status" className="text-sm text-slate-600">Memuat pemilih tanggal dan jam…</p>}>
             <DateTimeField name="starts_at" label={`Mulai (${zoneLabel(zone)})`} zone={zone} initialValue={initialStart} />
             <DateTimeField name="ends_at" label={`Selesai (${zoneLabel(zone)})`} zone={zone} initialValue={initialEnd} />
-          </Suspense>
         </fieldset>
         {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
@@ -123,6 +122,7 @@ function AgendaForm({
           </button>
         </div>
       </form>
+      </Suspense>
     </section>
   )
 }
@@ -195,10 +195,7 @@ function DeleteAgendaDialog({ agenda, token, zone, onClose, onDeleted }: {
   )
 }
 
-function CalendarDay({ date, zone, today, agendas, editing, onEdit, onDelete }: {
-  date: string; zone: string; today: boolean; agendas: Agenda[]; editing: boolean
-  onEdit: (agenda: Agenda) => void; onDelete: (agenda: Agenda) => void
-}) {
+function CalendarDay({ date, zone, today, agendas }: { date: string; zone: string; today: boolean; agendas: Agenda[] }) {
   const start = dateStamp(date)
   const entries = entriesForLocalDay(agendas, date, zone)
   const hasEntries = entries.length > 0
@@ -243,16 +240,6 @@ function CalendarDay({ date, zone, today, agendas, editing, onEdit, onDelete }: 
                     <span className="sr-only">Prioritas </span>{priorities[agenda.priority].label}
                   </p>
                 )}
-                {agenda.kind === 'fixed_agenda' && (
-                  <div className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1">
-                    <button type="button" disabled={editing} onClick={() => onEdit(agenda)}
-                      aria-label={`Edit agenda ${agenda.title}`}
-                      className="rounded-sm text-left text-xs font-semibold text-indigo-800 underline underline-offset-2 disabled:opacity-60">Edit agenda</button>
-                    <button type="button" disabled={editing} onClick={() => onDelete(agenda)}
-                      aria-label={`Hapus agenda ${agenda.title}`}
-                      className="rounded-sm text-left text-xs font-semibold text-rose-700 underline underline-offset-2 disabled:opacity-60">Hapus agenda</button>
-                  </div>
-                )}
               </li>
             )
           })}
@@ -270,14 +257,27 @@ export function PersonalCalendar({ token, zone, initialDate }: { token: string; 
   const [loaded, setLoaded] = useState<{ week: string; agendas: Agenda[] }>()
   const [loadError, setLoadError] = useState(false)
   const [reload, setReload] = useState(0)
-  const [form, setForm] = useState<{ agenda?: Agenda }>()
+  const [creating, setCreating] = useState(false)
+  const [managing, setManaging] = useState(false)
+  const [editing, setEditing] = useState<Agenda>()
   const [deleting, setDeleting] = useState<Agenda>()
   const [notice, setNotice] = useState('')
   const addButton = useRef<HTMLButtonElement>(null)
+  const manageButton = useRef<HTMLButtonElement>(null)
+  const manageHeading = useRef<HTMLHeadingElement>(null)
   const loadRequest = useRef<AbortController>(null)
 
   const today = localDate(Date.now(), zone)
   const agendas = loaded?.week === week ? loaded.agendas : undefined
+  const weekEnd = addDays(week, 6)
+  const weekLabel = weekFormat.formatRange(dateStamp(week), dateStamp(weekEnd))
+  const fixedAgendas = agendas?.filter(agenda => agenda.kind === 'fixed_agenda').sort(
+    (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at) || a.id.localeCompare(b.id),
+  )
+
+  useEffect(() => {
+    if (managing) manageHeading.current?.focus()
+  }, [managing])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -312,25 +312,40 @@ export function PersonalCalendar({ token, zone, initialDate }: { token: string; 
     setWeek(next)
   }
 
-  function closeForm() {
-    setForm(undefined)
+  function closeCreate() {
+    setCreating(false)
     addButton.current?.focus()
   }
 
+  function closeManagement() {
+    setManaging(false)
+    manageButton.current?.focus()
+  }
+
+  function closeEdit() {
+    setEditing(undefined)
+    manageHeading.current?.focus()
+  }
+
   function showSaved(agenda: Agenda) {
-    const savedWeek = mondayOf(localDate(Date.parse(agenda.starts_at), zone))
+    const startDate = localDate(Date.parse(agenda.starts_at), zone)
+    const endDate = localDate(Date.parse(agenda.ends_at) - 1, zone)
+    const savedWeek = editing ? week : mondayOf(startDate)
+    const visible = !editing || (startDate <= weekEnd && endDate >= week)
     loadRequest.current?.abort()
     setLoaded(previous => ({
       week: savedWeek,
-      agendas: [...(previous?.week === savedWeek ? previous.agendas.filter(entry => entry.id !== agenda.id) : []), agenda].sort(
-        (first, second) => Date.parse(first.starts_at) - Date.parse(second.starts_at),
-      ),
+      agendas: [
+        ...(previous?.week === savedWeek ? previous.agendas.filter(entry => entry.id !== agenda.id) : []),
+        ...(visible ? [agenda] : []),
+      ],
     }))
     setLoadError(false)
     setWeek(savedWeek)
     setReload(current => current + 1)
-    setNotice(form?.agenda ? 'Perubahan agenda disimpan.' : 'Agenda disimpan.')
-    closeForm()
+    setNotice(editing ? 'Perubahan agenda disimpan.' : 'Agenda disimpan.')
+    if (editing) closeEdit()
+    else closeCreate()
   }
 
   function showDeleted(agenda: Agenda) {
@@ -341,28 +356,73 @@ export function PersonalCalendar({ token, zone, initialDate }: { token: string; 
     setDeleting(undefined)
     setNotice('Agenda dihapus.')
     setReload(current => current + 1)
-    addButton.current?.focus()
+    manageHeading.current?.focus()
   }
 
   return (
     <div className="min-w-0">
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-3xl font-semibold tracking-tight">Kalender Personal</h1>
+        <div className="flex flex-wrap gap-2">
+        <button type="button" ref={manageButton} aria-expanded={managing} aria-controls={managing ? 'manage-agenda' : undefined}
+          disabled={creating || Boolean(editing)} onClick={() => {
+            if (managing) closeManagement()
+            else { setNotice(''); setManaging(true) }
+          }} className={secondaryButton}>
+          Kelola agenda
+        </button>
         <button
           ref={addButton}
           type="button"
-          aria-expanded={Boolean(form && !form.agenda)}
-          aria-controls={form && !form.agenda ? 'form-agenda' : undefined}
-          onClick={() => { if (!form) setForm({}); setNotice('') }}
+          aria-expanded={creating}
+          aria-controls={creating ? 'form-agenda' : undefined}
+          disabled={managing}
+          onClick={() => { setCreating(true); setNotice('') }}
           className={primaryButton}
         >
           <span aria-hidden="true" className="text-lg leading-none">+</span>
           Tambah agenda
         </button>
+        </div>
       </div>
 
       {notice && <p role="status" className="mb-4 text-sm font-semibold text-emerald-800">{notice}</p>}
-      {form && <AgendaForm key={form.agenda?.id ?? 'new'} token={token} zone={zone} agenda={form.agenda} onCancel={closeForm} onSaved={showSaved} />}
+      {creating && <AgendaForm token={token} zone={zone} onCancel={closeCreate} onSaved={showSaved} />}
+      {managing && (
+        <section id="manage-agenda" aria-labelledby="manage-agenda-heading" className="mb-5 space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 id="manage-agenda-heading" ref={manageHeading} tabIndex={-1} className="text-lg font-semibold">Kelola agenda</h2>
+              <p className="text-sm text-slate-600">{weekLabel} · {zoneLabel(zone)}</p>
+            </div>
+            {!editing && <button type="button" onClick={closeManagement} className={secondaryButton}>Tutup panel</button>}
+          </div>
+          {editing ? <AgendaForm key={editing.id} token={token} zone={zone} agenda={editing} onCancel={closeEdit} onSaved={showSaved} />
+            : loadError ? <p role="status" className="text-sm text-slate-700">Gagal memuat daftar. Pilih Coba lagi di Kalender.</p>
+            : !fixedAgendas ? <p role="status" className="text-sm text-slate-700">Memuat agenda tetap…</p>
+            : fixedAgendas.length === 0 ? <p className="text-sm text-slate-700">Belum ada agenda tetap pekan ini.</p>
+            : <ul className="divide-y divide-slate-200">
+              {fixedAgendas.map(agenda => (
+                <li key={agenda.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <p className="font-semibold wrap-anywhere">{agenda.title}</p>
+                    <p className="text-sm text-slate-600 tabular-nums">
+                      {formatInstant(Date.parse(agenda.starts_at), zone)} – {
+                        localDate(Date.parse(agenda.starts_at), zone) === localDate(Date.parse(agenda.ends_at), zone)
+                          ? formatClock(Date.parse(agenda.ends_at), zone) : formatInstant(Date.parse(agenda.ends_at), zone)}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" aria-label={`Edit agenda ${agenda.title}`} className={secondaryButton}
+                      onClick={() => { setNotice(''); setEditing(agenda) }}>Edit agenda</button>
+                    <button type="button" aria-label={`Hapus agenda ${agenda.title}`} className={`${secondaryButton} text-rose-700`}
+                      onClick={() => { setNotice(''); setDeleting(agenda) }}>Hapus agenda</button>
+                  </div>
+                </li>
+              ))}
+            </ul>}
+        </section>
+      )}
       {deleting && <DeleteAgendaDialog agenda={deleting} token={token} zone={zone} onClose={() => setDeleting(undefined)}
         onDeleted={() => showDeleted(deleting)} />}
 
@@ -370,7 +430,7 @@ export function PersonalCalendar({ token, zone, initialDate }: { token: string; 
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
           <div>
             <h2 id="week-heading" className="text-base font-semibold">
-              {weekFormat.formatRange(dateStamp(week), dateStamp(addDays(week, 6)))}
+              {weekLabel}
             </h2>
             <p className="mt-0.5 text-xs text-slate-600">Agenda dan tugas · {zoneLabel(zone)}</p>
             <p className="mt-1 text-xs text-slate-700">
@@ -405,10 +465,7 @@ export function PersonalCalendar({ token, zone, initialDate }: { token: string; 
         <ol className="grid gap-px border-t border-slate-200 bg-slate-200 md:grid-cols-7">
           {Array.from({ length: 7 }, (_, index) => {
             const date = addDays(week, index)
-            return <CalendarDay key={date} date={date} zone={zone} today={date === today} agendas={agendas ?? []}
-              editing={Boolean(form)}
-              onEdit={agenda => { setNotice(''); setForm({ agenda }) }}
-              onDelete={agenda => { setNotice(''); setDeleting(agenda) }} />
+            return <CalendarDay key={date} date={date} zone={zone} today={date === today} agendas={agendas ?? []} />
           })}
         </ol>
       </section>
