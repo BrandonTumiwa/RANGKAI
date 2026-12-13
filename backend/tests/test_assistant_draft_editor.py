@@ -74,6 +74,42 @@ class DraftEditor(TestCase):
         self.assertEqual(result["draft"]["activities"][1]["preferred_from"], "18:00")
         self.assertTrue(all(not row["can_save"] for row in result["daily_plan"]["scheduled"]))
 
+    def test_greeting_asks_for_an_activity_without_opening_a_draft(self):
+        intent = self.intent([], intent="clarify", ambiguity="request", date_kind=None,
+                             available_from=None, available_until=None)
+        with patch("main.interpret_request", return_value=intent) as parse:
+            response = self.client.post("/api/personal-assistant", headers=self.headers,
+                                        json={"message": "hi", "draft_only": True})
+        parse.assert_called_once_with("hi")
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertIsNone(result["draft"])
+        self.assertIsNone(result["daily_plan"])
+        self.assertIn("Contoh", result["message"])
+        self.assertIn("kegiatan", result["message"].lower())
+        self.read_calendar.assert_not_called()
+
+    def test_complete_request_and_follow_up_keep_editable_activity(self):
+        draft = self.extract(self.intent([activity("Belanja", "optional", 30)]),
+                             "Atur waktu belanja 30 menit dari jam 15:00 sampai 21:00.")
+        with patch("main.interpret_follow_up", side_effect=AssertionError("Correction should be parsed locally")):
+            response = self.client.post("/api/personal-assistant", headers=self.headers, json={
+                "message": "Ubah durasi belanja jadi 90 menit",
+                "draft_only": True,
+                "draft": draft,
+            })
+        self.assertEqual(response.status_code, 200, response.text)
+        updated = response.json()["draft"]
+        self.assertEqual(updated["available_from"], "15:00:00")
+        self.assertEqual(updated["available_until"], "21:00:00")
+        self.assertEqual(updated["activities"][0]["duration_minutes"], 90)
+        self.assertIsNone(response.json()["daily_plan"])
+
+    def test_general_request_can_build_a_draft_from_account_tasks(self):
+        draft = self.extract(self.intent([], ambiguity="time", available_from=None, available_until=None),
+                             "Hari ini enaknya ngapain dulu?")
+        self.assertEqual([item["title"] for item in draft["activities"]], [self.task.title])
+
     def test_add_missed_activity_and_edit_a_stored_duration(self):
         draft = self.extract(self.intent([activity("Revisi slide", "task", 30)]))
         self.assertEqual(draft["activities"][0]["duration_minutes"], 60)

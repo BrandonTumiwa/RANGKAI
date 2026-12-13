@@ -90,6 +90,8 @@ missing, leave it null so the server can ask. A requested gap between activities
 sets wants_break to true and uses break_minutes if given. A single rest period
 with its own timing belongs in daily_activities. Use null for daily fields on
 single-task scheduling.
+A greeting or small talk without a scheduling request is clarify with ambiguity
+request, a null task_title and null daily_activities. Do not invent activities.
 A general request such as "Hari ini enaknya ngapain dulu?" is a daily_plan
 for today with null daily_activities and null availability. Still return
 daily_plan when availability is missing, so the server can ask and retain the draft."""

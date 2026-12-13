@@ -298,7 +298,7 @@ async def send_supabase(
 
 
 def request_supabase(
-    method: Literal["GET", "POST", "PATCH"],
+    method: Literal["GET", "POST", "PATCH", "DELETE"],
     table: SupabaseResource,
     token: str,
     params: dict[str, str | int],
@@ -423,9 +423,8 @@ def request_supabase(
                             if upstream_message == "session_date_conflict"
                             else "Usulan tidak lagi sesuai dengan jumlah sesi, durasi, atau deadline tugas."),
             })
-    if table == "calendar_slots" and method == "POST" and upstream.status_code in (400, 409):
-        if error_code == "23P01":
-            raise HTTPException(409, "Waktunya bertumpang tindih dengan agenda yang sudah ada.")
+    if table == "calendar_slots" and method in ("POST", "PATCH") and error_code == "23P01":
+        raise HTTPException(409, "Waktunya bertumpang tindih dengan jadwal yang sudah ada.")
     if upstream.status_code == 409 and method == "POST":
         details = {
             "profiles": "Profil sudah ada.",
@@ -896,6 +895,34 @@ def create_fixed_agenda(
     return single_row(parse_rows(upstream, FixedAgenda))
 
 
+def mutate_fixed_agenda(
+    method: Literal["PATCH", "DELETE"], agenda_id: UUID, token: str, data: FixedAgendaInput | None = None,
+) -> FixedAgenda:
+    upstream = request_supabase(
+        method, "calendar_slots", token,
+        {"id": f"eq.{agenda_id}", "kind": "eq.fixed_agenda", "select": AGENDA_FIELDS},
+        data, prefer="return=representation",
+    )
+    rows = parse_rows(upstream, FixedAgenda)
+    if not rows:
+        raise HTTPException(404, "Agenda tetap tidak ditemukan. Muat ulang Kalender jika kartu masih terlihat.")
+    return single_row(rows)
+
+
+@app.patch("/api/fixed-agenda/{agenda_id}")
+def update_fixed_agenda(
+    agenda_id: UUID, data: FixedAgendaInput, token: Annotated[str, Depends(session_token)],
+) -> FixedAgenda:
+    return mutate_fixed_agenda("PATCH", agenda_id, token, data)
+
+
+@app.delete("/api/fixed-agenda/{agenda_id}", status_code=204)
+def delete_fixed_agenda(
+    agenda_id: UUID, token: Annotated[str, Depends(session_token)],
+) -> None:
+    mutate_fixed_agenda("DELETE", agenda_id, token)
+
+
 class AssistantInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
@@ -1228,6 +1255,11 @@ def start_assistant_day(intent: ScheduleIntent, token: str, tasks: list[Personal
     if editable and not activities and intent.intent == "daily_plan":
         scheduled_ids = {link.personal_task_id for link in list_scheduled_task_slots(token)} if tasks else set()
         activities = [activity_from_task(task) for task in tasks if not task.completed and task.id not in scheduled_ids]
+    if editable and not activities:
+        return AssistantReply(message=(
+            "Kegiatan atau tugas apa yang ingin kamu jadwalkan? "
+            "Contohnya, “Besok aku senggang jam 14:00–17:00 dan mau belajar 1 jam.”"
+        ))
     mark_required(activities, message)
     date_assumed = intent.date_kind is None
     try:

@@ -334,10 +334,15 @@ export function PersonalAssistant({ token, zone, embedded = false }: { token: st
       const result = await readReply(response)
       if (controller.signal.aborted) return
 
-      setDraft(current => result.draft ?? current ?? manualDraft(zone))
-      setPlanError(undefined)
-      setEditorOpen(true)
-      const answer = result.message ?? 'Periksa dan lengkapi draf, lalu pilih Susun rencana.'
+      const nextDraft = draft || result.draft?.activities.length ? result.draft ?? draft : undefined
+      if (nextDraft) {
+        setDraft(nextDraft)
+        setPlanError(undefined)
+        setEditorOpen(true)
+      }
+      const answer = result.message ?? (nextDraft
+        ? 'Periksa dan lengkapi draf, lalu pilih Susun rencana.'
+        : 'Kegiatan apa yang ingin kamu jadwalkan? Contohnya, “Besok aku mau belajar 1 jam dari jam 14:00.”')
       setMessages(current => [...current, { sender: 'assistant', text: answer }])
     } catch (error) {
       if (!controller.signal.aborted) {
