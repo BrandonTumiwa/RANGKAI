@@ -7,30 +7,59 @@ const deleteButton = 'rounded-lg bg-rose-700 px-4 py-2.5 text-sm font-semibold t
 export function PersonalTaskDeleteMenu({ title, disabled, onSelect }: {
   title: string; disabled: boolean; onSelect: () => void
 }) {
-  const menu = useRef<HTMLDetailsElement>(null)
-  const trigger = useRef<HTMLElement>(null)
+  const id = useId()
+  const menu = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
 
   function closeMenu() {
-    if (menu.current) menu.current.open = false
+    menu.current?.hidePopover()
     trigger.current?.focus()
   }
 
+  useEffect(() => {
+    if (!open) return
+    function position() {
+      if (!menu.current || !trigger.current) return
+      const button = trigger.current.getBoundingClientRect()
+      const { offsetWidth: width, offsetHeight: height } = menu.current
+      const { clientWidth, clientHeight } = document.documentElement
+      const below = button.bottom + 4
+      const top = below + height <= clientHeight - 8 ? below : button.top - height - 4
+      Object.assign(menu.current.style, {
+        left: `${Math.max(8, Math.min(button.right - width, clientWidth - width - 8))}px`,
+        top: `${Math.max(8, Math.min(top, clientHeight - height - 8))}px`,
+        visibility: 'visible',
+      })
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [open])
+
   return (
-    <details ref={menu} className="relative shrink-0" onKeyDown={event => {
-      if (event.key === 'Escape' && menu.current?.open) {
-        event.stopPropagation()
-        closeMenu()
-      }
-    }}>
-      <summary ref={trigger} aria-label={`Opsi tugas ${title}`}
-        className={`${secondaryButton} cursor-pointer list-none px-3 py-1.5 text-lg leading-none [&::-webkit-details-marker]:hidden`}>
+    <div className="col-start-2 row-start-1 shrink-0 justify-self-end self-start">
+      <button ref={trigger} type="button" popoverTarget={id} aria-label={`Kelola tugas ${title}`}
+        className={`${secondaryButton} grid size-11 place-items-center p-0 text-xl leading-none md:size-8`}>
         <span aria-hidden="true">⋯</span>
-      </summary>
-      <div className="absolute right-0 z-10 mt-1 grid min-w-36 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
-        <button type="button" disabled={disabled} className="wrap-anywhere rounded px-3 py-2 text-left text-sm text-rose-800 hover:bg-slate-50 disabled:opacity-60"
+      </button>
+      <div id={id} ref={menu} popover="auto" onToggle={event => {
+        if (event.newState === 'closed') event.currentTarget.style.visibility = 'hidden'
+        setOpen(event.newState === 'open')
+      }} onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          closeMenu()
+        }
+      }} className="invisible fixed inset-auto m-0 w-40 max-w-[calc(100vw-1rem)] rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
+        <button type="button" disabled={disabled} className="w-full rounded px-3 py-2.5 text-left text-sm text-rose-800 hover:bg-slate-50 disabled:opacity-60"
           onClick={() => { closeMenu(); onSelect() }}>Hapus tugas</button>
       </div>
-    </details>
+    </div>
   )
 }
 

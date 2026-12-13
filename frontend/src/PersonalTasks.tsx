@@ -421,12 +421,8 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
                   className={open ? 'bg-indigo-50/25' : undefined}
                 >
                   <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-5 py-4 text-sm md:items-center ${taskColumns}`}>
-                    <div className="col-span-2 min-w-0 md:col-span-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="min-w-0 font-semibold wrap-anywhere text-slate-950">{task.title}</p>
-                        <PersonalTaskDeleteMenu title={task.title} disabled={formOpen || savingProposal || savingStatus === task.id}
-                          onSelect={() => { setDeleteNotice(''); setDeleting(task) }} />
-                      </div>
+                    <div className="col-start-1 row-start-1 min-w-0">
+                      <p className="font-semibold wrap-anywhere text-slate-950">{task.title}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                         {task.completed ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900">
@@ -460,7 +456,8 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
                         <span className="sr-only">Prioritas </span>{priorities[task.priority].label}
                       </span>
                     </span>
-                    <div className="col-span-2 flex flex-wrap items-center gap-2 pt-1 md:col-span-1 md:flex-col md:items-start md:pt-0">
+                    <div className="contents md:flex md:items-start md:justify-between md:gap-2">
+                    <div className="col-span-2 row-start-4 flex min-w-0 flex-wrap items-center gap-2 pt-1 md:flex-col md:items-start md:pt-0">
                       {canSearch && !scheduled && <button type="button" id={`cari-waktu-action-${task.id}`}
                         disabled={savingProposal} aria-label={`Cari waktu untuk ${task.title}`}
                         aria-expanded={open === 'search'} aria-controls={open === 'search' ? `cari-waktu-${task.id}` : undefined}
@@ -484,6 +481,9 @@ export function PersonalTasks({ token, zone, createOnOpen, initialTask, searchOn
                           {savingStatus === task.id ? 'Menyimpan…' : task.completed ? 'Aktifkan kembali' : 'Tandai selesai'}
                         </button>
                       </div>
+                    </div>
+                      <PersonalTaskDeleteMenu title={task.title} disabled={formOpen || savingProposal || savingStatus === task.id}
+                        onSelect={() => { setDeleteNotice(''); setDeleting(task) }} />
                     </div>
                   </div>
                   {overdue && <p className="px-5 pb-4 text-sm text-slate-700 sm:px-6">Pencarian waktu baru memerlukan deadline yang masih memungkinkan sesi selesai.</p>}
