@@ -4,7 +4,7 @@ Rangkai adalah aplikasi penjadwalan mahasiswa untuk pengumpulan **AOL Software E
 
 **Aplikasi** · [rangkai-scheduler.vercel.app](https://rangkai-scheduler.vercel.app/)
 
-**Akses Demo** · Versi ini menggunakan akun yang disiapkan untuk pengujian. Pendaftaran mandiri belum dibuka. Akun demo Ketua dan Anggota disampaikan kepada penguji melalui lampiran pengumpulan terbatas.
+**Akses Demo** · Versi ini menggunakan akun yang disiapkan untuk pengujian. Pendaftaran mandiri belum dibuka. 
 
 ## Fitur dan peran
 
