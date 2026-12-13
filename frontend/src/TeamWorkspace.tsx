@@ -834,7 +834,7 @@ export default function TeamWorkspace({ token, userId, zone, active, taskLink, o
           </ul>
         </section>}
         {tab === 'Tugas' && <>
-        {current.role === 'leader' && current.members.some(member => member.role === 'member') && (
+        {current.role === 'leader' && orderedMembers.length > 0 && (
           <details className={card} key={selected + zone}>
             <summary className="cursor-pointer font-semibold">Tugaskan pekerjaan</summary>
             <p className="mt-1 text-xs text-slate-600">Tugas biasa cukup dengan judul, penanggung jawab, dan deadline.</p>
@@ -843,8 +843,10 @@ export default function TeamWorkspace({ token, userId, zone, active, taskLink, o
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-sm font-medium">Judul<input name="title" required maxLength={200} className={inputClass} /></label>
               <label className="block text-sm font-medium">Penanggung jawab<select name="assignee" required className={inputClass} defaultValue="">
-                <option value="" disabled>Pilih anggota</option>
-                {current.members.filter(member => member.role === 'member').map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+                <option value="" disabled>Pilih penanggung jawab</option>
+                {orderedMembers.map(member => (
+                  <option key={member.id} value={member.id}>{member.name}{member.id === current.user_id && ' (Anda)'}</option>
+                ))}
               </select></label>
               <DateTimeField name="due" label={`Deadline (${zoneLabel(zone)})`} zone={zone} />
               <label className="block text-sm font-medium">Prioritas<select name="priority" className={inputClass} defaultValue="medium">

@@ -4,7 +4,6 @@ import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PersonalWorkspace } from './PersonalWorkspace'
 import { RangkaiMark } from './RangkaiMark'
-import { SignUpForm } from './SignUpForm'
 import { useThemePreference } from './preferences'
 import type { ThemePreference } from './preferences'
 import { inputClass, primaryButton } from './personalStyles'
@@ -195,14 +194,12 @@ function App() {
   const [session, setSession] = useState<Session | null>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const [registering, setRegistering] = useState(false)
 
   useEffect(() => {
     if (!supabase) return
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
-      if (nextSession) setRegistering(false)
     })
 
     return () => subscription.unsubscribe()
@@ -261,10 +258,6 @@ function App() {
     )
   }
 
-  if (registering && session === null && supabase) {
-    return <SignInCard><SignUpForm onBack={() => setRegistering(false)} /></SignInCard>
-  }
-
   return (
     <SignInCard>
       <h2 id="sign-in-title" className="text-xl font-semibold tracking-tight text-slate-950">Masuk</h2>
@@ -290,13 +283,6 @@ function App() {
         </form>
       )}
       {error && <p role="alert" className="mt-4 text-sm text-rose-700">{error}</p>}
-      {supabase && session === null && (
-        <p className="mt-5 text-sm text-slate-700">
-          Belum punya akun?{' '}
-          <button type="button" disabled={pending} onClick={() => { setError(''); setRegistering(true) }}
-            className="rounded-sm font-semibold text-indigo-800 underline underline-offset-4 disabled:opacity-60">Daftar</button>
-        </p>
-      )}
     </SignInCard>
   )
 }
