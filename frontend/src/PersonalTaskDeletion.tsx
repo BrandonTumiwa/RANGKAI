@@ -44,8 +44,12 @@ export function PersonalTaskDeleteMenu({ title, disabled, onSelect }: {
   return (
     <div className="col-start-2 row-start-1 shrink-0 justify-self-end self-start">
       <button ref={trigger} type="button" popoverTarget={id} aria-label={`Kelola tugas ${title}`}
-        className={`${secondaryButton} grid size-11 place-items-center p-0 text-xl leading-none md:size-8`}>
-        <span aria-hidden="true">⋯</span>
+        className="grid size-11 place-items-center rounded-lg border border-slate-200 bg-white p-0 text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
+        <span aria-hidden="true" className="flex gap-1">
+          <span className="size-1 rounded-full bg-current" />
+          <span className="size-1 rounded-full bg-current" />
+          <span className="size-1 rounded-full bg-current" />
+        </span>
       </button>
       <div id={id} ref={menu} popover="auto" onToggle={event => {
         if (event.newState === 'closed') event.currentTarget.style.visibility = 'hidden'
