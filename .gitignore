@@ -11,4 +11,4 @@ dist/
 .env
 .env.*
 !.env.example
-.vercel/
+.vercel//RANGKAI_UML_REFERENCE.md
