@@ -26,7 +26,6 @@ class TeamDecisions(TestCase):
         self.enterContext(patch.dict("os.environ", {"SUPABASE_URL": "https://example.invalid", "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test"}))
         self.calls = []
         self.assigned = set()
-        self.activity = False
         self.deadline_only = False
         self.cancelled_at = None
         self.enterContext(patch("main.send_upstream", side_effect=self.database))
@@ -64,8 +63,6 @@ class TeamDecisions(TestCase):
             return httpx.Response(204)
         if action in ("edit_task", "delete_task", "cancel_task"):
             self.assertEqual(json["p_task"], TASK)
-            if action == "delete_task" and self.activity:
-                return httpx.Response(409, json={"code": "PT409", "message": "team_task_has_proposals"})
             if action == "cancel_task":
                 self.cancelled_at = "2026-12-11T15:00:00+07:00"
             return httpx.Response(204)
@@ -162,7 +159,7 @@ class TeamDecisions(TestCase):
         self.assertEqual(self.client.post(f"/api/teams/{TEAM}/tasks/{ITEM}/delete", headers=headers, json={}).status_code, 404)
         self.assertTrue(all(action == "detail" for _, action, _ in self.calls))
 
-    def test_edit_validates_scope_and_delete_reports_late_activity(self):
+    def test_edit_validates_payload_and_leader_can_delete_cancelled_task(self):
         headers = {"Authorization": "Bearer leader"}
         text = {"title": " Judul baru ", "description": " Deskripsi "}
         self.assertEqual(self.client.post(TASK_URL + "/edit", headers=headers, json={**text, "duration_minutes": 30}).status_code, 422)
@@ -170,12 +167,9 @@ class TeamDecisions(TestCase):
         self.assertEqual(self.calls[-1][1:], ("edit_task", {
             "p_team": TEAM, "p_task": TASK, "p_title": "Judul baru", "p_description": "Deskripsi",
         }))
-        self.activity = True
-        response = self.client.post(TASK_URL + "/delete", headers=headers, json={})
-        self.assertEqual(response.status_code, 409)
-        self.assertIn("riwayat usulan", response.json()["detail"])
-        self.activity = False
+        self.cancelled_at = "2026-12-11T15:00:00+07:00"
         self.assertEqual(self.client.post(TASK_URL + "/delete", headers=headers, json={}).status_code, 204)
+        self.assertEqual(self.calls[-1][1:], ("delete_task", {"p_team": TEAM, "p_task": TASK}))
 
     def test_members_read_progress_but_only_editors_write(self):
         reader = {"Authorization": "Bearer reader"}

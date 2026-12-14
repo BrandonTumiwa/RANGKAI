@@ -6,8 +6,8 @@ import type { TeamTask } from './TeamWorkspace'
 export type TaskAction = 'edit' | 'delete' | 'cancel'
 export type TaskText = { title: string; description: string }
 
-export function TeamTaskActions({ title, busy, canCancel, onSelect }: {
-  title: string; busy: boolean; canCancel: boolean; onSelect: (action: TaskAction) => void
+export function TeamTaskActions({ title, busy, cancelled, canCancel, onSelect }: {
+  title: string; busy: boolean; cancelled: boolean; canCancel: boolean; onSelect: (action: TaskAction) => void
 }) {
   const menu = useRef<HTMLDetailsElement>(null)
   const trigger = useRef<HTMLElement>(null)
@@ -30,12 +30,12 @@ export function TeamTaskActions({ title, busy, canCancel, onSelect }: {
       <span aria-hidden="true">⋯</span>
     </summary>
     <div className="absolute right-0 z-10 mt-1 grid min-w-36 gap-1 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
-      <button type="button" disabled={busy} className="rounded px-3 py-2 text-left text-sm hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-indigo-600"
-        onClick={() => select('edit')}>Edit tugas</button>
+      {!cancelled && <button type="button" disabled={busy} className="rounded px-3 py-2 text-left text-sm hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-indigo-600"
+        onClick={() => select('edit')}>Edit tugas</button>}
       {canCancel && <button type="button" disabled={busy} className="rounded px-3 py-2 text-left text-sm text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700"
         onClick={() => select('cancel')}>Batalkan tugas</button>}
       <button type="button" disabled={busy} className="rounded px-3 py-2 text-left text-sm text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700"
-        onClick={() => select('delete')}>Hapus tugas</button>
+        onClick={() => select('delete')}>Hapus permanen</button>
     </div>
   </details>
 }
@@ -52,7 +52,7 @@ export function TeamTaskDialog({ action, task, onClose, onConfirm }: {
   const deleting = action === 'delete'
   const cancelling = action === 'cancel'
   const editing = action === 'edit'
-  const heading = cancelling ? 'Batalkan tugas' : deleting ? 'Hapus tugas' : 'Edit tugas'
+  const heading = cancelling ? 'Batalkan tugas' : deleting ? 'Hapus permanen' : 'Edit tugas'
   const workingLabel = cancelling ? 'Membatalkan…' : deleting ? 'Menghapus…' : 'Menyimpan…'
   const submitLabel = deleting ? 'Hapus permanen' : cancelling ? 'Batalkan tugas' : 'Simpan perubahan'
   const impacts = [
@@ -94,7 +94,7 @@ export function TeamTaskDialog({ action, task, onClose, onConfirm }: {
     <form onSubmit={event => void submit(event)} className="space-y-4">
       <h2 id={id} className="text-xl font-semibold">{heading}</h2>
       {!editing ? <p id={`${id}-description`} className="text-sm wrap-anywhere">
-        {deleting ? <>Hapus <strong>{task.title}</strong> secara permanen?</>
+        {deleting ? <>Hapus <strong>{task.title}</strong> secara permanen? Semua sesi tugas ini akan hilang dari Kalender Tim dan Personal, dan slotnya dapat digunakan kembali. Usulan jadwal, riwayat perpanjangan deadline, checklist, dan notifikasi terkait juga akan dihapus. Tindakan ini tidak dapat diurungkan.</>
           : <>Batalkan <strong>{task.title}</strong>? {impacts}</>}
       </p> : <fieldset className="space-y-3" disabled={working}>
         <label className="block text-sm font-medium">Judul

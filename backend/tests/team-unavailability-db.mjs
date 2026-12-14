@@ -232,11 +232,9 @@ try{
   const taskWithLateProposal=await assign('Usulan setelah konfirmasi dibuka',time(23),'low')
   assert.deepEqual(taskBy(await detail('a'),taskWithLateProposal).proposals,[])
   const lateProposal=await propose(taskWithLateProposal,time(16))
-  await assert.rejects(()=>deleteTask(taskWithLateProposal),blockedBy('team_task_has_proposals'))
   assert.equal(taskBy(await detail('a'),taskWithLateProposal).proposals[0].id,lateProposal)
-  await decide(lateProposal,false)
-  await assert.rejects(()=>deleteTask(taskWithLateProposal),blockedBy('team_task_has_proposals'))
-  await assert.rejects(()=>deleteTask(movable),blockedBy('team_task_has_schedule'))
+  await deleteTask(taskWithLateProposal)
+  await assert.rejects(()=>decide(lateProposal),e=>e.code==='PT404')
   const beforeSlot=taskBy(await detail('a'),movable).slot
   await editTask(movable,'Judul di Kalender','Tugas dengan jadwal')
   assert.deepEqual(taskBy(await detail('a'),movable).slot,beforeSlot)
@@ -247,14 +245,13 @@ try{
   const item=taskBy(await detail('b'),checklistTask).checklist[0]
   await call('b','checklist',{p_team:team,p_task:checklistTask,p_item:item.id,p_title:null,p_completed:null,p_remove:true})
   assert.deepEqual(taskBy(await detail('b'),checklistTask).checklist,[])
-  await assert.rejects(()=>deleteTask(checklistTask),blockedBy('team_task_has_progress'))
   const statusTask=await assign('Status sempat berubah',time(23),'medium')
   await call('b','status',{p_team:team,p_task:statusTask,p_status:'in_progress'})
   for(const id of [legacyProgress,statusTask]){
     await call('b','status',{p_team:team,p_task:id,p_status:'not_started'})
-    await assert.rejects(()=>deleteTask(id),blockedBy('team_task_has_progress'))
+    assert.equal((await db.query('select has_progress_history from team_tasks where id=$1',[id])).rows[0].has_progress_history,true)
   }
-  console.log('PASS late and rejected proposals, schedule protection, calendar title and persistent progress history')
+  console.log('PASS deletion after a late proposal, calendar title and persistent progress history')
 
   assert.equal(await call('a','assign',legacyAssignment),legacyAssignment.p_request)
   const legacyProposal=await propose(legacyAssignment.p_request,time(21))
@@ -343,7 +340,6 @@ try{
   assert.equal(taskBy(await detail('c'),extensionTask).deadline_requests[0].reason,null)
   await assert.rejects(()=>decideDeadline(extension,true,'b'),e=>e.code==='PT403')
   await assert.rejects(()=>decideDeadline(extension,true,'f',otherTeam),e=>e.code==='PT404')
-  await assert.rejects(()=>deleteTask(extensionTask),blockedBy('team_task_has_deadline_requests'))
   assert.equal(await decideDeadline(extension,false),'rejected')
   assert.equal(Date.parse(taskBy(await detail('b'),extensionTask).due_at),Date.parse(time(12)))
   const approvedExtension=await requestDeadline(extensionTask)
@@ -677,6 +673,34 @@ try{
   assert.deepEqual(await call('b', 'read_all_notifications'), readB)
   assert.deepEqual(await call('f', 'read_all_notifications'), { unread_count: 0, items: [] })
   console.log('PASS read-all includes rows beyond first page, preserves original read time and links, and isolates accounts')
+
+  const scheduled = await assign('Sesi untuk dihapus permanen',cancelDayTime(23),'medium')
+  const approved = await propose(scheduled,cancelDayTime(15))
+  assert.equal(await decide(approved),'approved')
+  const pendingAtDeletion = await propose(scheduled,cancelDayTime(16))
+  assert.ok(taskBy(await detail('b'),scheduled).slot)
+  for (const [label, id] of [
+    ['approved and pending schedule', scheduled], ['deadline history', extensionTask],
+    ['completed with checklist', baseline], ['cancelled with past session', past],
+    ['cancelled with reported impact', cancelledTask],
+  ]) {
+    await assert.rejects(()=>deleteTask(id,'b'),e=>e.code==='PT403')
+    await assert.rejects(()=>deleteTask(id,'f'),e=>e.code==='PT403')
+    await assert.rejects(()=>deleteTask(id,'f',otherTeam),e=>e.code==='PT404')
+    assert.ok(taskBy(await detail('b'),id),label)
+    await deleteTask(id)
+    assert.ok(!(await detail('b')).tasks.some(task=>task.id===id),label)
+    for (const table of ['calendar_slots','team_schedule_proposals','team_deadline_requests',
+      'team_task_checklist','team_unavailability_tasks','team_notifications']) {
+      const key = table === 'calendar_slots' ? 'team_task_id' : 'task_id'
+      assert.deepEqual((await db.query(`select 1 from ${table} where ${key}=$1`,[id])).rows,[],`${label}: ${table}`)
+    }
+  }
+  await assert.rejects(()=>decide(pendingAtDeletion),e=>e.code==='PT404')
+  await assert.rejects(()=>decideDeadline(approvedExtension),e=>e.code==='PT404')
+  assert.ok((await detail('b')).range_reports.some(report=>report.report_id===cancelReport))
+  await agenda('b',cancelDayTime(15),cancelDayTime(16))
+  console.log('PASS permanent deletion by role and status, cascades, obsolete approvals and slot reuse')
 } finally {
   await db.close()
 }

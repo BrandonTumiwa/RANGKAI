@@ -221,6 +221,8 @@ export default function TeamWorkspace({ token, userId, zone, active, taskLink, o
   }, [token, selected, revision, active, taskLink])
 
   const current = team?.id === selected ? team : undefined
+  const linkedTaskMissing = taskLink && current?.id === taskLink.teamId && detailForLink === taskLink
+    && !current.tasks.some(task => task.id === taskLink.taskId)
   const reload = () => setRevision(value => value + 1)
   const nameOf = (id: string) => current?.members.find(member => member.id === id)?.name ?? 'Anggota'
   const orderedMembers = [...(current?.members ?? [])].sort((a, b) =>
@@ -299,10 +301,7 @@ export default function TeamWorkspace({ token, userId, zone, active, taskLink, o
     if (!current || detailForLink !== taskLink) return
     openedLink.current = taskLink
     const task = current.tasks.find(item => item.id === taskLink.taskId)
-    if (!task) {
-      setError('Tugas dari notifikasi ini tidak lagi tersedia.')
-      return
-    }
+    if (!task) return
     const pendingSchedule = task.proposals.some(item => item.id === taskLink.sourceId && item.status === 'pending')
     const pendingDeadline = task.deadline_requests.some(item => item.id === taskLink.sourceId && item.status === 'pending')
     setError('')
@@ -634,6 +633,9 @@ export default function TeamWorkspace({ token, userId, zone, active, taskLink, o
       {taskManagement?.teamId === selected && active && <TeamTaskDialog action={taskManagement.action} task={taskManagement.task}
         onClose={() => setTaskManagement(undefined)} onConfirm={saveTaskManagement} />}
       {error && !admission && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}
+      {linkedTaskMissing && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">
+        Tugas dari notifikasi ini sudah dihapus atau tidak lagi tersedia di tim ini.
+      </p>}
       {!teams && !error && <p role="status">Memuat tim…</p>}
       {teams?.length === 0 && <section className={card}>
         <h2 className="font-semibold">Belum ada tim</h2>
@@ -949,7 +951,8 @@ export default function TeamWorkspace({ token, userId, zone, active, taskLink, o
                     : replacement ? <span className={rescheduleBadge}>{needsReschedule}</span> :
                       <span className="team-task-work-summary"><TeamWorkStatusBadge status={task.work_status} /></span>}
                 </div>
-                {current.role === 'leader' && !task.cancelled_at && <TeamTaskActions title={task.title} busy={busy} canCancel={task.work_status !== 'done'}
+                {current.role === 'leader' && <TeamTaskActions title={task.title} busy={busy}
+                  cancelled={Boolean(task.cancelled_at)} canCancel={!task.cancelled_at && task.work_status !== 'done'}
                   onSelect={action => manageTask(task, action)} />}
               </div>
               <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-700">

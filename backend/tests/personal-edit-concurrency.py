@@ -1,4 +1,4 @@
-"""Check Personal task edit and deletion locks in a disposable PostgreSQL cluster."""
+"""Check task edit, deletion and approval locks in a disposable PostgreSQL cluster."""
 
 import os
 from pathlib import Path
@@ -177,6 +177,31 @@ def run_regression(bin_dir: Path, work: Path) -> None:
         ]
         assert query(f"select title from public.personal_tasks where id = '{OTHER}';") == "Other personal task"
         print("PASS authenticated deletion scope, rollback, isolation and completed task with two sessions")
+
+        team = as_owner("select public.rangkai_team_create('Race team');")
+        code = query(f"select invite_code from public.teams where id = '{team}';")
+        query(f"begin; {as_account(OTHER)} select public.rangkai_team_join('{code}'); commit;")
+
+        for delete_first in (True, False):
+            team_task = as_owner(
+                f"select public.rangkai_team_assign('{team}', '{OTHER}', 'Race task', 60,"
+                " now() + interval '8 days', 'medium');"
+            )
+            proposal = query(f"begin; {as_account(OTHER)} select public.rangkai_team_propose("
+                             f"'{team}', '{team_task}', current_date + 7 + time '08:00'); commit;").splitlines()[-1]
+            delete_team_task = f"select public.rangkai_team_delete_task('{team}', '{team_task}');"
+            approve = f"select public.rangkai_team_decide('{team}', '{proposal}', true);"
+            if delete_first:
+                race(delete_team_task, approve, "PT404")
+            else:
+                race(approve, delete_team_task, None)
+            assert query(f"""
+                select exists(select 1 from public.team_tasks where id = '{team_task}')
+                    or exists(select 1 from public.calendar_slots where team_task_id = '{team_task}')
+                    or exists(select 1 from public.team_schedule_proposals where task_id = '{team_task}')
+                    or exists(select 1 from public.team_notifications where task_id = '{team_task}');
+            """) == "f"
+        print("PASS authenticated Team races: delete-first rejects approval, approval-first cascades its slot")
     finally:
         run("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
 
